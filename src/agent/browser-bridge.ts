@@ -633,6 +633,7 @@ function inPageFillForm(
 
       // Event dispatching
       if (!isContentEditable) {
+        try { (window as any).__OPENBUA_CURSOR__?.animateFill?.(target, 'Fill'); } catch {}
         target.dispatchEvent(new Event('focus', { bubbles: true }));
         target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true }));
         target.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: item.value }));
@@ -975,22 +976,27 @@ function inPageClickElement(refId?: string, selector?: string, text?: string): {
     primary.scrollIntoView({ behavior: 'smooth', block: 'center' });
   } catch {}
 
-  // Inset visual outline and glowing shadow on container
+  // Trigger connected cursor click animation (or fallback inset outline)
   try {
-    const prevOutline = primary.style.outline;
-    const prevOffset = primary.style.outlineOffset;
-    const prevShadow = primary.style.boxShadow;
-    const prevTransition = primary.style.transition;
-    primary.style.transition = 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)';
-    primary.style.outline = '3px solid #22c55e';
-    primary.style.outlineOffset = '-2px';
-    primary.style.boxShadow = '0 0 0 2px #22c55e, 0 0 16px rgba(34, 197, 94, 0.7)';
-    setTimeout(() => {
-      primary.style.outline = prevOutline;
-      primary.style.outlineOffset = prevOffset;
-      primary.style.boxShadow = prevShadow;
-      primary.style.transition = prevTransition;
-    }, 1200);
+    const cursor = (window as any).__OPENBUA_CURSOR__;
+    if (cursor?.animateClick) {
+      cursor.animateClick(primary, { label: 'Click', highlight: true });
+    } else {
+      const prevOutline = primary.style.outline;
+      const prevOffset = primary.style.outlineOffset;
+      const prevShadow = primary.style.boxShadow;
+      const prevTransition = primary.style.transition;
+      primary.style.transition = 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)';
+      primary.style.outline = '3px solid #22c55e';
+      primary.style.outlineOffset = '-2px';
+      primary.style.boxShadow = '0 0 0 2px #22c55e, 0 0 16px rgba(34, 197, 94, 0.7)';
+      setTimeout(() => {
+        primary.style.outline = prevOutline;
+        primary.style.outlineOffset = prevOffset;
+        primary.style.boxShadow = prevShadow;
+        primary.style.transition = prevTransition;
+      }, 1200);
+    }
   } catch {}
 
   // Dispatch full pointer and mouse sequence to trigger React synthetic events
@@ -2020,6 +2026,13 @@ function inPageClickAtPoint(
   };
 
   try {
+    (window as any).__OPENBUA_CURSOR__?.animateClick?.(
+      { x, y },
+      { clickCount: count, shiftKey: Boolean(shiftKey), highlight: false }
+    );
+  } catch {}
+
+  try {
     target.dispatchEvent(
       new PointerEvent('pointerdown', {
         ...common,
@@ -2242,6 +2255,10 @@ function inPageTypeText(
       chars: text.length,
     };
   }
+
+  try {
+    (window as any).__OPENBUA_CURSOR__?.animateType?.(target, 'Typing');
+  } catch {}
 
   const lines = text.split('\n');
   const beforeLength = (target.textContent || '').length;
@@ -3589,6 +3606,43 @@ export interface NavigationResult {
   url?: string;
 }
 
+export async function animateActiveTabCursor(payload: {
+  kind: 'click' | 'scroll' | 'fill' | 'type' | 'key' | 'clipboard' | 'upload' | 'inspect' | 'navigate' | 'wait';
+  x?: number;
+  y?: number;
+  direction?: 'up' | 'down' | 'top' | 'bottom' | 'element';
+  label?: string;
+  clickCount?: number;
+  shiftKey?: boolean;
+  atBoundary?: boolean;
+  durationMs?: number;
+}): Promise<void> {
+  try {
+    const activeTab = await getActiveTab(600);
+    if (!activeTab?.id) return;
+    await sendMessageToTab(activeTab.id, { action: 'CURSOR_ANIMATE', payload }, 500);
+  } catch {
+    // Non-fatal visual enhancement
+  }
+}
+
+async function setActiveTabCursorHidden(tabId: number | undefined, hidden: boolean): Promise<void> {
+  if (!tabId || typeof chrome === 'undefined' || !chrome.tabs?.sendMessage) return;
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, 60);
+    try {
+      chrome.tabs.sendMessage(tabId, { action: 'CURSOR_VISIBILITY', hidden }, () => {
+        clearTimeout(timer);
+        void chrome.runtime?.lastError;
+        resolve();
+      });
+    } catch {
+      clearTimeout(timer);
+      resolve();
+    }
+  });
+}
+
 export async function navigateActiveTab(url: string, timeoutMs = 8000): Promise<NavigationResult> {
   const activeTab = await getActiveTab();
   if (!activeTab || !activeTab.id || typeof chrome === 'undefined' || !chrome.tabs) {
@@ -3600,6 +3654,7 @@ export async function navigateActiveTab(url: string, timeoutMs = 8000): Promise<
   if (!/^https?:\/\//i.test(targetUrl)) {
     targetUrl = `https://${targetUrl}`;
   }
+  void animateActiveTabCursor({ kind: 'navigate', label: 'Navigating' });
 
   return new Promise((resolve) => {
     let settled = false;
@@ -3726,19 +3781,24 @@ export async function captureTabScreenshot(): Promise<string> {
   // Background serialization covers tools, Docs vision and CAPTCHA consumers.
   // Only a missing worker handler permits local fallback; an actual capture
   // failure must never trigger another unthrottled API call.
-  if (chrome.runtime?.sendMessage) {
-    const response = await new Promise<any>(resolve => {
-      const timer = setTimeout(() => resolve({ success: false, error: 'Screenshot worker did not respond within six seconds. Use form/page inspection.' }), 6000);
-      chrome.runtime.sendMessage({ type: 'CAPTURE_VISIBLE_TAB', windowId, tabId: activeTab?.id }, result => {
-        clearTimeout(timer);
-        const missingHandler = chrome.runtime.lastError;
-        resolve(missingHandler ? null : result);
+  await setActiveTabCursorHidden(activeTab?.id, true);
+  try {
+    if (chrome.runtime?.sendMessage) {
+      const response = await new Promise<any>(resolve => {
+        const timer = setTimeout(() => resolve({ success: false, error: 'Screenshot worker did not respond within six seconds. Use form/page inspection.' }), 6000);
+        chrome.runtime.sendMessage({ type: 'CAPTURE_VISIBLE_TAB', windowId, tabId: activeTab?.id }, result => {
+          clearTimeout(timer);
+          const missingHandler = chrome.runtime.lastError;
+          resolve(missingHandler ? null : result);
+        });
       });
-    });
-    if (response?.success && response.dataUrl) return finish(response.dataUrl);
-    if (response?.success === false) throw new Error(response.error || 'Screenshot capture failed');
+      if (response?.success && response.dataUrl) return await finish(response.dataUrl);
+      if (response?.success === false) throw new Error(response.error || 'Screenshot capture failed');
+    }
+    return await finish(await captureScheduled(windowId, { format: 'jpeg', quality: 80 }, activeTab?.id));
+  } finally {
+    void setActiveTabCursorHidden(activeTab?.id, false);
   }
-  return finish(await captureScheduled(windowId, { format: 'jpeg', quality: 80 }, activeTab?.id));
 }
 
 // Development mock data
@@ -3932,6 +3992,16 @@ function inPagePressKey(options: {
   };
 
   const view = (target.ownerDocument?.defaultView || window) as unknown as Window & typeof globalThis;
+  try {
+    const mods = [
+      options.ctrlKey ? 'Ctrl' : '',
+      options.metaKey ? 'Cmd' : '',
+      options.altKey ? 'Alt' : '',
+      options.shiftKey ? 'Shift' : '',
+      options.key,
+    ].filter(Boolean);
+    (window as any).__OPENBUA_CURSOR__?.animateKey?.(mods.join('+'), target);
+  } catch {}
   target.dispatchEvent(new view.KeyboardEvent('keydown', eventInit));
   if (producesCharacter) {
     target.dispatchEvent(new view.KeyboardEvent('keypress', pressInit));
