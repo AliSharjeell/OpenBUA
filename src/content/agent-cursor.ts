@@ -492,6 +492,130 @@ export class AgentCursorController {
       // Ignore SVG errors in minimal DOM environments
     }
   }
+
+  protected spawnRipple(x: number, y: number, color = '#007AFF', size = 28) {
+    const fxLayer = this.getFxLayer();
+    if (!fxLayer) return;
+
+    const outer = document.createElement('div');
+    outer.className = 'openbua-cursor-ripple-outer';
+    outer.style.cssText = [
+      'position: fixed',
+      `left: ${Math.round(x)}px`,
+      `top: ${Math.round(y)}px`,
+      `width: ${size}px`,
+      `height: ${size}px`,
+      'border-radius: 50%',
+      `border: 2px solid ${color}`,
+      `box-shadow: 0 0 12px ${color}99, inset 0 0 6px ${color}44`,
+      'pointer-events: none',
+      'animation: openbuaRippleOuter 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards',
+    ].join('; ');
+
+    const inner = document.createElement('div');
+    inner.className = 'openbua-cursor-ripple-inner';
+    inner.style.cssText = [
+      'position: fixed',
+      `left: ${Math.round(x)}px`,
+      `top: ${Math.round(y)}px`,
+      `${`width: ${Math.round(size * 0.55)}px`}`,
+      `${`height: ${Math.round(size * 0.55)}px`}`,
+      'border-radius: 50%',
+      `background: ${color}44`,
+      'pointer-events: none',
+      'animation: openbuaRippleInner 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards',
+    ].join('; ');
+
+    fxLayer.appendChild(outer);
+    fxLayer.appendChild(inner);
+    setTimeout(() => {
+      outer.remove();
+      inner.remove();
+    }, 600);
+  }
+
+  protected pulsePress(scale = 0.82, offsetY = 2) {
+    const cursorImg = this.getCursorImg();
+    if (!cursorImg) return;
+    cursorImg.style.transform = `translateY(${offsetY}px) scale(${scale}) rotate(-5deg)`;
+    setTimeout(() => {
+      if (this.cursorImg) {
+        this.cursorImg.style.transform = 'translateY(-1px) scale(1.06) rotate(0deg)';
+      }
+      setTimeout(() => {
+        if (this.cursorImg) {
+          this.cursorImg.style.transform = 'translateY(0px) scale(1) rotate(0deg)';
+        }
+      }, 110);
+    }, 115);
+  }
+
+  public highlightElement(element: HTMLElement | null | undefined, color = '#22c55e', durationMs = 1050) {
+    if (!element) return;
+    try {
+      const visualEl =
+        element.closest<HTMLElement>(
+          '[role="listitem"], [role="row"], div[data-testid*="cell"], div[data-testid*="list-item"], div[data-testid*="chat-list-item"], a, button, [role="button"], [role="tab"], tp-yt-paper-tab, yt-tab-shape, ytd-compact-video-renderer, ytd-video-renderer, [role="dialog"], #pane-side div[tabindex="-1"], .form-group'
+        ) ||
+        (element.parentElement && typeof window !== 'undefined' && window.getComputedStyle(element).display === 'inline'
+          ? element.parentElement
+          : element);
+
+      const originalOutline = visualEl.style.outline;
+      const originalOutlineOffset = visualEl.style.outlineOffset;
+      const originalBoxShadow = visualEl.style.boxShadow;
+      const originalTransition = visualEl.style.transition;
+
+      visualEl.style.transition = 'outline-color 180ms ease, box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1)';
+      visualEl.style.outline = `2.5px solid ${color}`;
+      visualEl.style.outlineOffset = '-2px';
+      visualEl.style.boxShadow = `0 0 0 2px ${color}, 0 0 18px ${color}66`;
+
+      setTimeout(() => {
+        visualEl.style.outline = originalOutline;
+        visualEl.style.outlineOffset = originalOutlineOffset;
+        visualEl.style.boxShadow = originalBoxShadow;
+        visualEl.style.transition = originalTransition;
+      }, durationMs);
+    } catch {
+      // Ignore highlight errors on detached elements
+    }
+  }
+
+  /**
+   * Smoothly glide to an element or viewport point and trigger a connected click animation.
+   */
+  public async animateClick(
+    target: HTMLElement | Point,
+    options: { clickCount?: number; shiftKey?: boolean; label?: string; highlight?: boolean } = {}
+  ): Promise<void> {
+    this.markAction('click');
+    const isPoint = !(typeof HTMLElement !== 'undefined' && target instanceof HTMLElement) && 'x' in target && 'y' in target;
+    const pt = isPoint ? (target as Point) : this.resolveElementPoint(target as HTMLElement);
+    if (!pt) return;
+
+    const clickCount = Math.max(1, options.clickCount || 1);
+    const accent = options.shiftKey ? '#a855f7' : '#007AFF';
+    const label =
+      options.label ||
+      (options.shiftKey ? 'Shift+Click' : clickCount > 1 ? `Double Click` : 'Click');
+
+    await this.moveTo(pt.x, pt.y, { trailColor: accent });
+    this.pulsePress(0.82, 2);
+    this.spawnRipple(pt.x, pt.y, accent, 28);
+    this.showBadge(label, accent, 850);
+
+    if (!isPoint && options.highlight !== false) {
+      this.highlightElement(target as HTMLElement, '#22c55e', 1000);
+    }
+
+    if (clickCount > 1) {
+      setTimeout(() => {
+        this.pulsePress(0.84, 2);
+        this.spawnRipple(pt.x, pt.y, accent, 32);
+      }, 150);
+    }
+  }
 }
 
 let singletonCursor: AgentCursorController | null = null;
