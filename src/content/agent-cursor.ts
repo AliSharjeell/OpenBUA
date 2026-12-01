@@ -59,6 +59,8 @@ export class AgentCursorController {
   private lastAction: CursorActionKind | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private badgeTimer: ReturnType<typeof setTimeout> | null = null;
+  private moveRafId: number | null = null;
+  private moveToken = 0;
 
   private root: HTMLDivElement | null = null;
   private pointerWrap: HTMLDivElement | null = null;
@@ -353,6 +355,142 @@ export class AgentCursorController {
 
   public isInitialized(): boolean {
     return this.initialized;
+  }
+
+  /**
+   * Smoothly glide the persistent cursor from its current position to (targetX, targetY)
+   * along a subtle quadratic Bezier curve with a connected fading motion trail.
+   */
+  public moveTo(
+    targetX: number,
+    targetY: number,
+    options: { durationMs?: number; trailColor?: string; showTrail?: boolean } = {}
+  ): Promise<Point> {
+    const dest = this.clampPoint(targetX, targetY);
+    if (!this.ensureMounted()) {
+      this.updateCoords(dest.x, dest.y);
+      return Promise.resolve(dest);
+    }
+
+    const pointerWrap = this.getPointerWrap();
+    const cursorImg = this.getCursorImg();
+    if (!pointerWrap) {
+      this.updateCoords(dest.x, dest.y);
+      return Promise.resolve(dest);
+    }
+
+    this.show();
+
+    const startX = this.x;
+    const startY = this.y;
+    const dx = dest.x - startX;
+    const dy = dest.y - startY;
+    const distance = Math.hypot(dx, dy);
+
+    if (this.moveRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.moveRafId);
+      this.moveRafId = null;
+    }
+    const token = ++this.moveToken;
+
+    if (distance < 3 || typeof requestAnimationFrame !== 'function') {
+      this.updateCoords(dest.x, dest.y);
+      pointerWrap.style.transform = `translate3d(${dest.x}px, ${dest.y}px, 0)`;
+      if (cursorImg) cursorImg.style.transform = 'scale(1) rotate(0deg)';
+      return Promise.resolve(dest);
+    }
+
+    // Subtle arc control point perpendicular to travel vector for natural human-like glide
+    const arcOffset = Math.min(46, Math.max(10, distance * 0.14)) * (dx >= 0 ? -1 : 1);
+    const nx = -dy / distance;
+    const ny = dx / distance;
+    const ctrlX = (startX + dest.x) / 2 + nx * arcOffset;
+    const ctrlY = (startY + dest.y) / 2 + ny * arcOffset;
+
+    if (options.showTrail !== false && distance >= 24) {
+      this.renderMotionTrail(startX, startY, ctrlX, ctrlY, dest.x, dest.y, options.trailColor || '#38bdf8');
+    }
+
+    const duration =
+      options.durationMs ??
+      Math.round(Math.min(420, Math.max(150, 130 + distance * 0.38)));
+
+    const tiltDeg = Math.max(-10, Math.min(10, dx / 45));
+    const startTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+
+    return new Promise<Point>((resolve) => {
+      const step = (now: number) => {
+        if (token !== this.moveToken) {
+          resolve({ x: this.x, y: this.y });
+          return;
+        }
+        const elapsed = Math.max(0, now - startTime);
+        const t = Math.min(1, elapsed / duration);
+        // Smooth cubic ease-out
+        const eased = 1 - Math.pow(1 - t, 3);
+        const inv = 1 - eased;
+
+        const curX = inv * inv * startX + 2 * inv * eased * ctrlX + eased * eased * dest.x;
+        const curY = inv * inv * startY + 2 * inv * eased * ctrlY + eased * eased * dest.y;
+
+        this.updateCoords(curX, curY);
+        pointerWrap.style.transform = `translate3d(${curX.toFixed(1)}px, ${curY.toFixed(1)}px, 0)`;
+
+        if (cursorImg) {
+          const activeTilt = tiltDeg * Math.sin(eased * Math.PI);
+          cursorImg.style.transform = `scale(1) rotate(${activeTilt.toFixed(1)}deg)`;
+        }
+
+        if (t < 1) {
+          this.moveRafId = requestAnimationFrame(step);
+        } else {
+          this.moveRafId = null;
+          this.updateCoords(dest.x, dest.y);
+          pointerWrap.style.transform = `translate3d(${dest.x}px, ${dest.y}px, 0)`;
+          if (cursorImg) cursorImg.style.transform = 'scale(1) rotate(0deg)';
+          resolve(dest);
+        }
+      };
+
+      this.moveRafId = requestAnimationFrame(step);
+    });
+  }
+
+  protected renderMotionTrail(
+    x0: number,
+    y0: number,
+    cx: number,
+    cy: number,
+    x1: number,
+    y1: number,
+    color: string
+  ) {
+    const fxLayer = this.getFxLayer();
+    if (!fxLayer || typeof document.createElementNS !== 'function') return;
+
+    try {
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(svgNS, 'svg');
+      svg.setAttribute('width', String(window.innerWidth || 1280));
+      svg.setAttribute('height', String(window.innerHeight || 720));
+      svg.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;';
+
+      const path = document.createElementNS(svgNS, 'path');
+      path.setAttribute('d', `M ${x0.toFixed(1)} ${y0.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${x1.toFixed(1)} ${y1.toFixed(1)}`);
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', color);
+      path.setAttribute('stroke-width', '2.2');
+      path.setAttribute('stroke-linecap', 'round');
+      path.setAttribute('stroke-dasharray', '6 6');
+      path.style.filter = `drop-shadow(0 0 6px ${color}88)`;
+      path.style.animation = 'openbuaTrailFade 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards';
+
+      svg.appendChild(path);
+      fxLayer.appendChild(svg);
+      setTimeout(() => svg.remove(), 480);
+    } catch {
+      // Ignore SVG errors in minimal DOM environments
+    }
   }
 }
 
