@@ -2596,7 +2596,9 @@ export async function typeActiveTabText(
 // In-page fallback script for directly scrolling containers without relying on message ports
 function inPageScrollPage(
   direction: 'up' | 'down' | 'top' | 'bottom' | 'element',
-  selector?: string
+  selector?: string,
+  _amount?: number,
+  _pages?: number
 ): { success: boolean; message: string } {
   const isVisible = (el: HTMLElement | null): boolean => {
     if (!el) return false;
@@ -2834,47 +2836,81 @@ function inPageScrollPage(
   };
 }
 
-// Scroll page
+export interface ScrollTabOptions {
+  direction: 'up' | 'down' | 'top' | 'bottom' | 'element';
+  selector?: string;
+  amount?: number;
+  pages?: number;
+}
+
+export interface ScrollTabResult {
+  success: boolean;
+  direction?: 'up' | 'down' | 'top' | 'bottom' | 'element';
+  container?: string;
+  movedPx?: number;
+  beforeTop?: number;
+  afterTop?: number;
+  maxScroll?: number;
+  progressPercent?: number;
+  atTop?: boolean;
+  atBottom?: boolean;
+  message?: string;
+}
+
+// Scroll page (supports both legacy positional args and structured ScrollTabOptions)
 export async function scrollActiveTab(
-  direction: 'up' | 'down' | 'top' | 'bottom' | 'element',
-  selector?: string
-): Promise<{ success: boolean; message?: string }> {
+  directionOrOptions: 'up' | 'down' | 'top' | 'bottom' | 'element' | ScrollTabOptions,
+  selector?: string,
+  amount?: number,
+  pages?: number
+): Promise<ScrollTabResult> {
+  const opts: ScrollTabOptions =
+    typeof directionOrOptions === 'string'
+      ? { direction: directionOrOptions, selector, amount, pages }
+      : directionOrOptions;
+
   const activeTab = await getActiveTab();
   if (!activeTab || !activeTab.id) {
-    return { success: true, message: `[Dev Mock] Scrolled ${direction}` };
+    return { success: true, direction: opts.direction, message: `[Dev Mock] Scrolled ${opts.direction}` };
   }
 
-  // 1. Try sendMessageToTab
+  // 1. Try content script (which drives smooth rAF scroll + connected cursor animation)
   try {
-    const response = await sendMessageToTab(activeTab.id, {
-      action: 'SCROLL_PAGE',
-      direction,
-      selector,
-    }, 1500);
-    if (response && response.success) {
-      return response as { success: boolean; message?: string };
+    const response = await sendMessageToTab<ScrollTabResult>(
+      activeTab.id,
+      {
+        action: 'SCROLL_PAGE',
+        direction: opts.direction,
+        selector: opts.selector,
+        amount: opts.amount,
+        pages: opts.pages,
+      },
+      3000
+    );
+    if (response && response.success !== undefined) {
+      return response;
     }
   } catch {
     // Fall back to direct executeScript
   }
 
-  // 2. Direct executeScript fallback (never fails, works on WhatsApp Web, Slack, etc.)
+  // 2. Direct executeScript fallback (self-contained, works even before content script injection)
   if (typeof chrome !== 'undefined' && chrome.scripting) {
     try {
       const results = await chrome.scripting.executeScript({
         target: { tabId: activeTab.id },
         func: inPageScrollPage,
-        args: [direction, selector || ''],
+        args: [opts.direction, opts.selector || '', opts.amount ?? 0, opts.pages ?? 0],
       });
       if (results && results[0] && results[0].result) {
-        return results[0].result as { success: boolean; message?: string };
+        return results[0].result as ScrollTabResult;
       }
     } catch {
       // Fall through
     }
   }
 
-  return { success: false, message: 'Could not scroll active tab' };
+  return { success: false, direction: opts.direction, message: 'Could not scroll active tab' };
 }
 
 // In-page fallback script for extracting complete page and chat content directly without content script messaging
