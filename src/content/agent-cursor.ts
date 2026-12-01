@@ -1,0 +1,374 @@
+/**
+ * OpenBUA Connected Agent Cursor Engine
+ *
+ * Maintains a single persistent, smoothly gliding cursor assembly across
+ * actions so clicks, scrolls, typing, form fills, key presses, uploads, and
+ * navigation visually connect into one fluid motion.
+ */
+
+export const OPENBUA_CURSOR_BASE64 =
+  'data:image/png;base64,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';
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export type CursorActionKind =
+  | 'click'
+  | 'scroll'
+  | 'fill'
+  | 'type'
+  | 'key'
+  | 'clipboard'
+  | 'upload'
+  | 'inspect'
+  | 'navigate'
+  | 'wait';
+
+export interface CursorAnimatePayload {
+  kind: CursorActionKind;
+  x?: number;
+  y?: number;
+  direction?: 'up' | 'down' | 'top' | 'bottom' | 'element';
+  label?: string;
+  clickCount?: number;
+  shiftKey?: boolean;
+  atBoundary?: boolean;
+  durationMs?: number;
+}
+
+export interface AgentCursorState {
+  x: number;
+  y: number;
+  visible: boolean;
+  lastActionAt: number;
+  lastAction: CursorActionKind | null;
+}
+
+const STYLE_ID = 'openbua-cursor-styles';
+const ROOT_ID = 'openbua-cursor-root';
+const IDLE_FADE_MS = 3800;
+
+export class AgentCursorController {
+  private x: number;
+  private y: number;
+  private visible = false;
+  private initialized = false;
+  private lastActionAt = 0;
+  private lastAction: CursorActionKind | null = null;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  private badgeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private root: HTMLDivElement | null = null;
+  private pointerWrap: HTMLDivElement | null = null;
+  private cursorImg: HTMLImageElement | null = null;
+  private badgeEl: HTMLDivElement | null = null;
+  private fxLayer: HTMLDivElement | null = null;
+
+  constructor() {
+    const vw = typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280;
+    const vh = typeof window !== 'undefined' ? window.innerHeight || 720 : 720;
+    this.x = Math.round(vw * 0.56);
+    this.y = Math.round(vh * 0.44);
+  }
+
+  public getState(): AgentCursorState {
+    return {
+      x: this.x,
+      y: this.y,
+      visible: this.visible,
+      lastActionAt: this.lastActionAt,
+      lastAction: this.lastAction,
+    };
+  }
+
+  public ensureMounted(): boolean {
+    if (typeof document === 'undefined' || (!document.documentElement && !document.body)) {
+      return false;
+    }
+
+    this.ensureStyles();
+
+    if (this.root && this.root.isConnected) {
+      return true;
+    }
+
+    const existing = document.getElementById(ROOT_ID) as HTMLDivElement | null;
+    if (existing) {
+      existing.remove();
+    }
+
+    const root = document.createElement('div');
+    root.id = ROOT_ID;
+    root.setAttribute('data-openbua-cursor', 'true');
+    root.style.cssText = [
+      'position: fixed',
+      'inset: 0',
+      'pointer-events: none',
+      'z-index: 2147483647',
+      'overflow: hidden',
+      'contain: layout style',
+    ].join('; ');
+
+    const fxLayer = document.createElement('div');
+    fxLayer.className = 'openbua-fx-layer';
+    fxLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden;';
+
+    const pointerWrap = document.createElement('div');
+    pointerWrap.className = 'openbua-pointer-wrap';
+    pointerWrap.style.cssText = [
+      'position: fixed',
+      'left: 0',
+      'top: 0',
+      `transform: translate3d(${this.x}px, ${this.y}px, 0)`,
+      'opacity: 0',
+      'pointer-events: none',
+      'will-change: transform, opacity',
+      'transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+    ].join('; ');
+
+    const img = document.createElement('img');
+    img.className = 'openbua-cursor-img';
+    img.src = OPENBUA_CURSOR_BASE64;
+    img.alt = 'OpenBUA Cursor';
+    img.style.cssText = [
+      'display: block',
+      'width: 28px',
+      'height: 28px',
+      'margin-left: -4px',
+      'margin-top: -3px',
+      'filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.38))',
+      'transform-origin: 4px 3px',
+      'will-change: transform',
+      'transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1)',
+    ].join('; ');
+
+    const badge = document.createElement('div');
+    badge.className = 'openbua-cursor-badge';
+    badge.style.cssText = [
+      'position: absolute',
+      'left: 22px',
+      'top: 18px',
+      'padding: 3px 9px',
+      'border-radius: 999px',
+      'font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+      'font-size: 11px',
+      'font-weight: 600',
+      'letter-spacing: -0.02em',
+      'line-height: 1.3',
+      'white-space: nowrap',
+      'color: #f8fafc',
+      'background: rgba(15, 23, 42, 0.86)',
+      'border: 1px solid rgba(255, 255, 255, 0.16)',
+      'box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28)',
+      'backdrop-filter: blur(8px)',
+      'opacity: 0',
+      'transform: translateY(4px) scale(0.92)',
+      'transition: opacity 180ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1)',
+    ].join('; ');
+
+    pointerWrap.appendChild(img);
+    pointerWrap.appendChild(badge);
+    root.appendChild(fxLayer);
+    root.appendChild(pointerWrap);
+    (document.documentElement || document.body).appendChild(root);
+
+    this.root = root;
+    this.fxLayer = fxLayer;
+    this.pointerWrap = pointerWrap;
+    this.cursorImg = img;
+    this.badgeEl = badge;
+    this.initialized = true;
+    return true;
+  }
+
+  protected ensureStyles() {
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement('style');
+    style.id = STYLE_ID;
+    style.textContent = `
+      @keyframes openbuaRippleOuter {
+        0% { opacity: 0.92; transform: translate(-50%, -50%) scale(0.35); }
+        55% { opacity: 0.55; transform: translate(-50%, -50%) scale(1.65); }
+        100% { opacity: 0; transform: translate(-50%, -50%) scale(2.45); }
+      }
+      @keyframes openbuaRippleInner {
+        0% { opacity: 0.95; transform: translate(-50%, -50%) scale(0.2); }
+        100% { opacity: 0; transform: translate(-50%, -50%) scale(1.45); }
+      }
+      @keyframes openbuaTrailFade {
+        0% { opacity: 0.72; stroke-dashoffset: 0; }
+        100% { opacity: 0; stroke-dashoffset: -14; }
+      }
+      @keyframes openbuaScrollChevronDown {
+        0% { opacity: 0; transform: translate(-50%, -10px) scale(0.8); }
+        35% { opacity: 0.95; transform: translate(-50%, 0px) scale(1); }
+        100% { opacity: 0; transform: translate(-50%, 24px) scale(0.9); }
+      }
+      @keyframes openbuaScrollChevronUp {
+        0% { opacity: 0; transform: translate(-50%, 10px) scale(0.8); }
+        35% { opacity: 0.95; transform: translate(-50%, 0px) scale(1); }
+        100% { opacity: 0; transform: translate(-50%, -24px) scale(0.9); }
+      }
+      @keyframes openbuaEdgePulse {
+        0% { opacity: 0; transform: scaleX(0.75); }
+        35% { opacity: 0.9; transform: scaleX(1); }
+        100% { opacity: 0; transform: scaleX(1.04); }
+      }
+      @keyframes openbuaKeyPop {
+        0% { opacity: 0; transform: translate(-50%, 6px) scale(0.82); }
+        24% { opacity: 1; transform: translate(-50%, -8px) scale(1.04); }
+        72% { opacity: 1; transform: translate(-50%, -14px) scale(1); }
+        100% { opacity: 0; transform: translate(-50%, -24px) scale(0.94); }
+      }
+      @keyframes openbuaDotBounce {
+        0%, 80%, 100% { transform: translateY(0); opacity: 0.45; }
+        40% { transform: translateY(-3px); opacity: 1; }
+      }
+      @keyframes openbuaScanSweep {
+        0% { opacity: 0; transform: translateY(-100%); }
+        25% { opacity: 0.65; }
+        100% { opacity: 0; transform: translateY(100vh); }
+      }
+      @keyframes openbuaUploadRise {
+        0% { opacity: 0; transform: translate(-50%, 12px) scale(0.85); }
+        30% { opacity: 1; transform: translate(-50%, -2px) scale(1); }
+        100% { opacity: 0; transform: translate(-50%, -26px) scale(0.95); }
+      }
+      @keyframes openbuaWaitSpin {
+        0% { transform: translate(-50%, -50%) rotate(0deg); }
+        100% { transform: translate(-50%, -50%) rotate(360deg); }
+      }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  public show() {
+    if (!this.ensureMounted() || !this.pointerWrap) return;
+    this.visible = true;
+    this.pointerWrap.style.opacity = '1';
+    this.resetIdleTimer();
+  }
+
+  public hide() {
+    this.visible = false;
+    if (this.pointerWrap) {
+      this.pointerWrap.style.opacity = '0';
+    }
+    this.clearBadge();
+  }
+
+  public setTemporarilyHidden(hidden: boolean) {
+    if (!this.root) return;
+    this.root.style.visibility = hidden ? 'hidden' : 'visible';
+  }
+
+  protected resetIdleTimer() {
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => {
+      this.visible = false;
+      if (this.pointerWrap) {
+        this.pointerWrap.style.opacity = '0';
+      }
+      this.clearBadge();
+    }, IDLE_FADE_MS);
+  }
+
+  protected showBadge(text: string, accent = '#38bdf8', durationMs = 950) {
+    if (!this.badgeEl) return;
+    if (this.badgeTimer) clearTimeout(this.badgeTimer);
+    this.badgeEl.textContent = text;
+    this.badgeEl.style.borderColor = `${accent}66`;
+    this.badgeEl.style.boxShadow = `0 6px 18px rgba(0, 0, 0, 0.28), 0 0 12px ${accent}33`;
+    this.badgeEl.style.opacity = '1';
+    this.badgeEl.style.transform = 'translateY(0px) scale(1)';
+    this.badgeTimer = setTimeout(() => {
+      this.clearBadge();
+    }, durationMs);
+  }
+
+  protected clearBadge() {
+    if (this.badgeTimer) {
+      clearTimeout(this.badgeTimer);
+      this.badgeTimer = null;
+    }
+    if (this.badgeEl) {
+      this.badgeEl.style.opacity = '0';
+      this.badgeEl.style.transform = 'translateY(4px) scale(0.92)';
+    }
+  }
+
+  public resolveElementPoint(element: HTMLElement): Point | null {
+    try {
+      const rect = element.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) return null;
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 720;
+      const rawX = rect.left + Math.min(rect.width / 2, Math.max(24, rect.width * 0.42));
+      const rawY = rect.top + Math.min(rect.height / 2, Math.max(16, rect.height * 0.48));
+      return {
+        x: Math.max(12, Math.min(vw - 12, Math.round(rawX))),
+        y: Math.max(12, Math.min(vh - 12, Math.round(rawY))),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  protected clampPoint(x: number, y: number): Point {
+    const vw = typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280;
+    const vh = typeof window !== 'undefined' ? window.innerHeight || 720 : 720;
+    return {
+      x: Math.max(10, Math.min(vw - 10, Math.round(x))),
+      y: Math.max(10, Math.min(vh - 10, Math.round(y))),
+    };
+  }
+
+  protected getFxLayer(): HTMLDivElement | null {
+    this.ensureMounted();
+    return this.fxLayer;
+  }
+
+  protected getPointerWrap(): HTMLDivElement | null {
+    this.ensureMounted();
+    return this.pointerWrap;
+  }
+
+  protected getCursorImg(): HTMLImageElement | null {
+    this.ensureMounted();
+    return this.cursorImg;
+  }
+
+  protected markAction(kind: CursorActionKind) {
+    this.lastAction = kind;
+    this.lastActionAt = Date.now();
+    this.resetIdleTimer();
+  }
+
+  protected updateCoords(x: number, y: number) {
+    this.x = x;
+    this.y = y;
+  }
+
+  public isInitialized(): boolean {
+    return this.initialized;
+  }
+}
+
+let singletonCursor: AgentCursorController | null = null;
+
+export function getAgentCursor(): AgentCursorController {
+  if (!singletonCursor) {
+    singletonCursor = new AgentCursorController();
+  }
+  return singletonCursor;
+}
+
+export function registerGlobalAgentCursor(): AgentCursorController {
+  const controller = getAgentCursor();
+  if (typeof window !== 'undefined') {
+    (window as any).__OPENBUA_CURSOR__ = controller;
+  }
+  return controller;
+}
