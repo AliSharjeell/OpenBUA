@@ -12,7 +12,7 @@ export function protectDocsEdits(tools: AgentTool<any>[], policy?: DocsEditPolic
   let epoch = policy?.taskEpoch;
   const documents = new Map<string, { observed: boolean; undoAvailable: boolean; copied: boolean; cloned: boolean; pendingPaste: boolean; pasteAttempted: boolean; pasteFailed: boolean }>();
   const relevant = new Set(['type_text', 'press_key_combination', 'click_at_position', 'click_element',
-    'scroll_page', 'capture_tab_screenshot', 'inspect_docs_editor', 'find_docs_text', 'select_docs_text',
+    'scroll_page', 'scroll_down', 'scroll_up', 'capture_tab_screenshot', 'inspect_docs_editor', 'find_docs_text', 'select_docs_text',
     'set_docs_formatting', 'docs_clipboard', 'confirm_docs_clone', 'clipboard_action']);
   return tools.map(tool => !relevant.has(tool.name) ? tool : {
     ...tool,
@@ -54,7 +54,7 @@ export function protectDocsEdits(tools: AgentTool<any>[], policy?: DocsEditPolic
       if ((tool.name === 'type_text' || tool.name === 'docs_clipboard' || deletes) && !state.observed) {
         return blocked('No edit dispatched. Capture or inspect the document AFTER the most recent caret/selection movement and verify the intended location before typing or pasting. A successful coordinate click does not prove caret placement.');
       }
-      const moves = ['click_at_position', 'click_element', 'scroll_page', 'select_docs_text', 'press_key_combination'].includes(tool.name) || (tool.name === 'docs_clipboard' && params.action !== 'copy');
+      const moves = ['click_at_position', 'click_element', 'scroll_page', 'scroll_down', 'scroll_up', 'select_docs_text', 'press_key_combination'].includes(tool.name) || (tool.name === 'docs_clipboard' && params.action !== 'copy');
       if (moves) state.observed = false;
       if (tool.name === 'docs_clipboard' && params.action === 'paste') state.pasteAttempted = true;
       const result = await tool.execute(...args);
