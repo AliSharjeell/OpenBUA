@@ -734,6 +734,337 @@ export class AgentCursorController {
 
     this.showBadge(options.label || defaultLabel, accent, 850);
   }
+
+  /**
+   * Smoothly glide to a form field and show a connected fill + highlight animation.
+   */
+  public async animateFill(element: HTMLElement | null | undefined, label = 'Fill'): Promise<void> {
+    this.markAction('fill');
+    const pt = element ? this.resolveElementPoint(element) : null;
+    const accent = '#22c55e';
+    if (pt) {
+      await this.moveTo(pt.x, pt.y, { durationMs: 200, trailColor: accent });
+    } else {
+      this.show();
+    }
+    this.pulsePress(0.88, 1);
+    this.spawnRipple(this.x, this.y, accent, 24);
+    this.spawnTypingDots(this.x, this.y, accent);
+    this.showBadge(label, accent, 900);
+    if (element) {
+      this.highlightElement(element, accent, 1100);
+    }
+  }
+
+  /**
+   * Smoothly glide to the active typing target / caret and show typing dots animation.
+   */
+  public async animateType(target?: HTMLElement | Point | null, label = 'Typing'): Promise<void> {
+    this.markAction('type');
+    const accent = '#14b8a6';
+    let pt: Point | null = null;
+    if (target) {
+      if (typeof HTMLElement !== 'undefined' && target instanceof HTMLElement) {
+        pt = this.resolveElementPoint(target);
+      } else if ('x' in target && 'y' in target) {
+        pt = target;
+      }
+    } else if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      pt = this.resolveElementPoint(document.activeElement);
+    }
+    if (pt) {
+      await this.moveTo(pt.x, pt.y, { durationMs: 200, trailColor: accent });
+    } else {
+      this.show();
+    }
+    this.spawnRipple(this.x, this.y, accent, 22);
+    this.spawnTypingDots(this.x, this.y, accent);
+    this.showBadge(label, accent, 950);
+  }
+
+  protected spawnTypingDots(x: number, y: number, accent: string) {
+    const fxLayer = this.getFxLayer();
+    if (!fxLayer) return;
+
+    const pill = document.createElement('div');
+    pill.className = 'openbua-typing-dots';
+    pill.style.cssText = [
+      'position: fixed',
+      `left: ${Math.round(x + 18)}px`,
+      `top: ${Math.round(y - 16)}px`,
+      'display: inline-flex',
+      'align-items: center',
+      'gap: 3px',
+      'padding: 4px 7px',
+      'border-radius: 999px',
+      'background: rgba(15, 23, 42, 0.88)',
+      `border: 1px solid ${accent}66`,
+      `box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25), 0 0 10px ${accent}33`,
+      'pointer-events: none',
+    ].join('; ');
+
+    for (let i = 0; i < 3; i++) {
+      const dot = document.createElement('span');
+      dot.style.cssText = [
+        'width: 4px',
+        'height: 4px',
+        'border-radius: 50%',
+        `background: ${accent}`,
+        `animation: openbuaDotBounce 600ms ease-in-out ${i * 110}ms infinite`,
+      ].join('; ');
+      pill.appendChild(dot);
+    }
+
+    fxLayer.appendChild(pill);
+    setTimeout(() => pill.remove(), 750);
+  }
+
+  /**
+   * Pop a floating keycap animation near the cursor / active target.
+   */
+  public async animateKey(keyLabel: string, target?: HTMLElement | null): Promise<void> {
+    this.markAction('key');
+    const accent = '#f59e0b';
+    const pt = target ? this.resolveElementPoint(target) : null;
+    if (pt) {
+      await this.moveTo(pt.x, pt.y, { durationMs: 180, trailColor: accent });
+    } else {
+      this.show();
+    }
+
+    const fxLayer = this.getFxLayer();
+    if (fxLayer) {
+      const keycap = document.createElement('div');
+      keycap.className = 'openbua-keycap-pop';
+      keycap.textContent = keyLabel;
+      keycap.style.cssText = [
+        'position: fixed',
+        `left: ${Math.round(this.x + 14)}px`,
+        `top: ${Math.round(this.y - 12)}px`,
+        'padding: 4px 10px',
+        'border-radius: 7px',
+        'font-family: ui-monospace, SFMono-Regular, Menlo, monospace',
+        'font-size: 11px',
+        'font-weight: 700',
+        'color: #fef3c7',
+        'background: rgba(15, 23, 42, 0.92)',
+        `border: 1px solid ${accent}99`,
+        `box-shadow: 0 4px 0 rgba(15, 23, 42, 0.95), 0 6px 16px rgba(0, 0, 0, 0.35), 0 0 12px ${accent}44`,
+        'pointer-events: none',
+        'animation: openbuaKeyPop 780ms cubic-bezier(0.22, 1, 0.36, 1) forwards',
+      ].join('; ');
+      fxLayer.appendChild(keycap);
+      setTimeout(() => keycap.remove(), 820);
+    }
+
+    this.pulsePress(0.9, 1);
+    this.spawnRipple(this.x, this.y, accent, 22);
+    this.showBadge(`Key ${keyLabel}`, accent, 800);
+  }
+
+  /**
+   * Animate a clipboard action (copy, paste, cut, selectAll, duplicate).
+   */
+  public async animateClipboard(action: string, target?: HTMLElement | null): Promise<void> {
+    this.markAction('clipboard');
+    const accent = '#8b5cf6';
+    const pt = target ? this.resolveElementPoint(target) : null;
+    if (pt) {
+      await this.moveTo(pt.x, pt.y, { durationMs: 180, trailColor: accent });
+    } else {
+      this.show();
+    }
+    const labels: Record<string, string> = {
+      copy: 'Copy',
+      cut: 'Cut',
+      paste: 'Paste',
+      selectAll: 'Select All',
+      duplicate: 'Duplicate',
+    };
+    const label = labels[action] || action;
+    this.pulsePress(0.86, 1);
+    this.spawnRipple(this.x, this.y, accent, 28);
+    this.showBadge(label, accent, 850);
+  }
+
+  /**
+   * Animate attaching / uploading a file to an input or dropzone.
+   */
+  public async animateUpload(element?: HTMLElement | null, fileName?: string): Promise<void> {
+    this.markAction('upload');
+    const accent = '#6366f1';
+    const vw = typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280;
+    const vh = typeof window !== 'undefined' ? window.innerHeight || 720 : 720;
+    const pt = element ? this.resolveElementPoint(element) : null;
+    await this.moveTo(pt ? pt.x : Math.round(vw * 0.5), pt ? pt.y : Math.round(vh * 0.45), {
+      durationMs: 240,
+      trailColor: accent,
+    });
+
+    const fxLayer = this.getFxLayer();
+    if (fxLayer) {
+      const chip = document.createElement('div');
+      chip.className = 'openbua-upload-chip';
+      chip.textContent = fileName ? `↑ ${fileName.slice(0, 24)}` : '↑ Upload';
+      chip.style.cssText = [
+        'position: fixed',
+        `left: ${Math.round(this.x + 12)}px`,
+        `top: ${Math.round(this.y - 14)}px`,
+        'padding: 4px 10px',
+        'border-radius: 999px',
+        'font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif',
+        'font-size: 11px',
+        'font-weight: 600',
+        'color: #e0e7ff',
+        'background: rgba(30, 27, 75, 0.9)',
+        `border: 1px solid ${accent}aa`,
+        `box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3), 0 0 14px ${accent}55`,
+        'pointer-events: none',
+        'animation: openbuaUploadRise 850ms cubic-bezier(0.22, 1, 0.36, 1) forwards',
+      ].join('; ');
+      fxLayer.appendChild(chip);
+      setTimeout(() => chip.remove(), 900);
+    }
+
+    this.spawnRipple(this.x, this.y, accent, 32);
+    if (element) this.highlightElement(element, accent, 1150);
+    this.showBadge(fileName ? `Upload` : 'Attach File', accent, 950);
+  }
+
+  /**
+   * Subtle non-intrusive scan sweep for DOM / form / content inspection.
+   */
+  public animateInspect(label = 'Scanning'): void {
+    this.markAction('inspect');
+    if (!this.ensureMounted()) return;
+    this.show();
+    const accent = '#06b6d4';
+    const fxLayer = this.getFxLayer();
+    if (fxLayer) {
+      const bar = document.createElement('div');
+      bar.className = 'openbua-scan-bar';
+      bar.style.cssText = [
+        'position: fixed',
+        'left: 0',
+        'top: 0',
+        'width: 100%',
+        'height: 3px',
+        `background: linear-gradient(90deg, transparent 5%, ${accent}cc 50%, transparent 95%)`,
+        `box-shadow: 0 0 18px ${accent}88`,
+        'pointer-events: none',
+        'animation: openbuaScanSweep 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards',
+      ].join('; ');
+      fxLayer.appendChild(bar);
+      setTimeout(() => bar.remove(), 560);
+    }
+    this.showBadge(label, accent, 650);
+  }
+
+  /**
+   * Brief navigation departure pulse before tab URL changes.
+   */
+  public animateNavigate(label = 'Navigating'): void {
+    this.markAction('navigate');
+    if (!this.ensureMounted()) return;
+    this.show();
+    const accent = '#0ea5e9';
+    this.spawnRipple(this.x, this.y, accent, 34);
+    this.showBadge(label, accent, 900);
+  }
+
+  /**
+   * Subtle rotating ring around cursor during wait_seconds pauses.
+   */
+  public animateWait(label = 'Waiting', durationMs = 1500): void {
+    this.markAction('wait');
+    if (!this.ensureMounted()) return;
+    this.show();
+    const accent = '#94a3b8';
+    const fxLayer = this.getFxLayer();
+    const clamped = Math.max(400, Math.min(durationMs, 4000));
+    if (fxLayer) {
+      const ring = document.createElement('div');
+      ring.className = 'openbua-wait-ring';
+      ring.style.cssText = [
+        'position: fixed',
+        `left: ${Math.round(this.x)}px`,
+        `top: ${Math.round(this.y)}px`,
+        'width: 34px',
+        'height: 34px',
+        'border-radius: 50%',
+        'border: 2px solid rgba(148, 163, 184, 0.25)',
+        'border-top-color: #38bdf8',
+        'pointer-events: none',
+        'animation: openbuaWaitSpin 900ms linear infinite',
+      ].join('; ');
+      fxLayer.appendChild(ring);
+      setTimeout(() => ring.remove(), clamped);
+    }
+    this.showBadge(label, accent, clamped);
+  }
+
+  /**
+   * Unified animation entry point used by CURSOR_ANIMATE messages and bridge hooks.
+   */
+  public async animateAction(payload: CursorAnimatePayload): Promise<void> {
+    switch (payload.kind) {
+      case 'click': {
+        const pt: Point = {
+          x: payload.x ?? this.x,
+          y: payload.y ?? this.y,
+        };
+        await this.animateClick(pt, {
+          clickCount: payload.clickCount,
+          shiftKey: payload.shiftKey,
+          label: payload.label,
+          highlight: false,
+        });
+        break;
+      }
+      case 'scroll': {
+        await this.animateScroll(payload.direction || 'down', {
+          x: payload.x,
+          y: payload.y,
+          label: payload.label,
+          atBoundary: payload.atBoundary,
+        });
+        break;
+      }
+      case 'fill': {
+        await this.animateFill(null, payload.label || 'Fill');
+        break;
+      }
+      case 'type': {
+        const pt = payload.x !== undefined && payload.y !== undefined ? { x: payload.x, y: payload.y } : null;
+        await this.animateType(pt, payload.label || 'Typing');
+        break;
+      }
+      case 'key': {
+        await this.animateKey(payload.label || 'Key');
+        break;
+      }
+      case 'clipboard': {
+        await this.animateClipboard(payload.label || 'copy');
+        break;
+      }
+      case 'upload': {
+        await this.animateUpload(null, payload.label);
+        break;
+      }
+      case 'inspect': {
+        this.animateInspect(payload.label || 'Scanning');
+        break;
+      }
+      case 'navigate': {
+        this.animateNavigate(payload.label || 'Navigating');
+        break;
+      }
+      case 'wait': {
+        this.animateWait(payload.label || 'Waiting', payload.durationMs);
+        break;
+      }
+    }
+  }
 }
 
 let singletonCursor: AgentCursorController | null = null;
