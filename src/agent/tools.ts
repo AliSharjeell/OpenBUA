@@ -42,6 +42,7 @@ import {
   getActiveTabViewport,
   clipboardAction,
   getScreenshotGeometry,
+  animateActiveTabCursor,
 } from './browser-bridge';
 import {
   findPlatform,
@@ -192,6 +193,7 @@ export const inspectPageControlsTool: AgentTool<typeof InspectPageControlsSchema
     const tab = await getActiveTab();
     if (!tab?.id || typeof chrome === 'undefined' || !chrome.scripting) return { content: [{ type: 'text', text: 'No browser tab is available for control inspection.' }], details: { success: false } };
     try {
+      void animateActiveTabCursor({ kind: 'inspect', label: 'Inspect Controls' });
       const inventory = await inspectPageControls(tab.id, params);
       if (!inventory) throw new Error('Page returned no inventory');
       // Keep the model's observation compact while retaining explicit choice
@@ -377,7 +379,7 @@ export const clickElementTool: AgentTool<typeof ClickElementSchema> = {
   },
 };
 
-// 4. Scroll Page
+// 4. Scroll Page & Dedicated Directional Scroll Tools (scroll_down / scroll_up / scroll_page)
 const ScrollPageSchema = Type.Object({
   direction: Type.Union([
     Type.Literal('down'),
@@ -386,25 +388,138 @@ const ScrollPageSchema = Type.Object({
     Type.Literal('bottom'),
     Type.Literal('element'),
   ], { description: 'Direction or target to scroll' }),
-  selector: Type.Optional(Type.String({ description: 'CSS selector if scrolling to a specific element' })),
+  selector: Type.Optional(Type.String({ description: 'CSS selector of a specific scrollable container or element target' })),
+  amount: Type.Optional(Type.Number({ description: 'Optional scroll distance in pixels (e.g. 500). Defaults to 75% of the visible container height.' })),
+  pages: Type.Optional(Type.Number({ description: 'Optional distance in viewport pages (e.g. 0.5, 1, 2). Ignored if amount is provided.' })),
 });
 
 export const scrollPageTool: AgentTool<typeof ScrollPageSchema> = {
   name: 'scroll_page',
   label: 'Scroll Webpage',
-  description: 'Scrolls the active webpage or chat message container down, up, top, bottom, or to a specific element to reveal older messages, more fields, or lazy-loaded elements.',
+  description: 'Smoothly scrolls the active webpage, modal, document editor, or chat container down, up, top, bottom, or to a specific element. Automatically resolves the right scrollable container in the requested direction and reports exact scroll position and boundary state.',
   parameters: ScrollPageSchema,
   execute: async (_toolCallId, params): Promise<AgentToolResult> => {
     try {
-      const res = await scrollActiveTab(params.direction as any, params.selector);
+      const res = await scrollActiveTab({
+        direction: params.direction as any,
+        selector: params.selector,
+        amount: params.amount,
+        pages: params.pages,
+      });
       const text = res.message || `Scrolled page ${params.direction}`;
       return {
         content: [{ type: 'text', text }],
-        details: { scrolled: res.success, direction: params.direction, message: res.message },
+        details: {
+          scrolled: res.success,
+          direction: params.direction,
+          container: res.container,
+          movedPx: res.movedPx,
+          beforeTop: res.beforeTop,
+          afterTop: res.afterTop,
+          maxScroll: res.maxScroll,
+          progressPercent: res.progressPercent,
+          atTop: res.atTop,
+          atBottom: res.atBottom,
+          message: res.message,
+        },
       };
     } catch (err: any) {
       return {
         content: [{ type: 'text', text: `Failed to scroll page: ${err?.message || err}` }],
+        details: { error: String(err) },
+      };
+    }
+  },
+};
+
+const ScrollDownSchema = Type.Object({
+  amount: Type.Optional(Type.Number({ description: 'Optional pixels to scroll down (e.g. 600). Defaults to 75% of the visible viewport/container height.' })),
+  pages: Type.Optional(Type.Number({ description: 'Optional number of viewport pages to scroll down (e.g. 0.5, 1, 1.5).' })),
+  selector: Type.Optional(Type.String({ description: 'Optional CSS selector for a specific scrollable container (modal, feed, chat pane, table).' })),
+  toBottom: Type.Optional(Type.Boolean({ description: 'If true, smoothly scrolls all the way to the bottom of the container/page.' })),
+});
+
+export const scrollDownTool: AgentTool<typeof ScrollDownSchema> = {
+  name: 'scroll_down',
+  label: 'Scroll Down',
+  description: 'Smoothly scrolls DOWN the active webpage, modal dialog, Google Doc, or chat/feed container to reveal lower content, more form fields, or newer messages. Automatically finds a container that can scroll downward and reports exact scroll progress and whether the bottom was reached.',
+  parameters: ScrollDownSchema,
+  execute: async (_toolCallId, params): Promise<AgentToolResult> => {
+    const direction = params.toBottom ? 'bottom' : 'down';
+    try {
+      const res = await scrollActiveTab({
+        direction,
+        selector: params.selector,
+        amount: params.amount,
+        pages: params.pages,
+      });
+      const text = res.message || `Scrolled ${direction}`;
+      return {
+        content: [{ type: 'text', text }],
+        details: {
+          scrolled: res.success,
+          direction,
+          container: res.container,
+          movedPx: res.movedPx,
+          beforeTop: res.beforeTop,
+          afterTop: res.afterTop,
+          maxScroll: res.maxScroll,
+          progressPercent: res.progressPercent,
+          atTop: res.atTop,
+          atBottom: res.atBottom,
+          message: res.message,
+        },
+      };
+    } catch (err: any) {
+      return {
+        content: [{ type: 'text', text: `Failed to scroll down: ${err?.message || err}` }],
+        details: { error: String(err) },
+      };
+    }
+  },
+};
+
+const ScrollUpSchema = Type.Object({
+  amount: Type.Optional(Type.Number({ description: 'Optional pixels to scroll up (e.g. 600). Defaults to 75% of the visible viewport/container height.' })),
+  pages: Type.Optional(Type.Number({ description: 'Optional number of viewport pages to scroll up (e.g. 0.5, 1, 1.5).' })),
+  selector: Type.Optional(Type.String({ description: 'Optional CSS selector for a specific scrollable container (modal, feed, chat pane, table).' })),
+  toTop: Type.Optional(Type.Boolean({ description: 'If true, smoothly scrolls all the way to the top of the container/page.' })),
+});
+
+export const scrollUpTool: AgentTool<typeof ScrollUpSchema> = {
+  name: 'scroll_up',
+  label: 'Scroll Up',
+  description: 'Smoothly scrolls UP the active webpage, modal dialog, Google Doc, or chat/feed container to reveal earlier content, previous form sections, or older messages. Automatically finds a container that can scroll upward and reports exact scroll progress and whether the top was reached.',
+  parameters: ScrollUpSchema,
+  execute: async (_toolCallId, params): Promise<AgentToolResult> => {
+    const direction = params.toTop ? 'top' : 'up';
+    try {
+      const res = await scrollActiveTab({
+        direction,
+        selector: params.selector,
+        amount: params.amount,
+        pages: params.pages,
+      });
+      const text = res.message || `Scrolled ${direction}`;
+      return {
+        content: [{ type: 'text', text }],
+        details: {
+          scrolled: res.success,
+          direction,
+          container: res.container,
+          movedPx: res.movedPx,
+          beforeTop: res.beforeTop,
+          afterTop: res.afterTop,
+          maxScroll: res.maxScroll,
+          progressPercent: res.progressPercent,
+          atTop: res.atTop,
+          atBottom: res.atBottom,
+          message: res.message,
+        },
+      };
+    } catch (err: any) {
+      return {
+        content: [{ type: 'text', text: `Failed to scroll up: ${err?.message || err}` }],
         details: { error: String(err) },
       };
     }
@@ -1168,6 +1283,12 @@ export const waitSecondsTool: AgentTool<typeof WaitSecondsSchema> = {
     const clampedSec = Math.max(1, Math.min(30, Math.round(rawSec)));
     const reasonText = params.reason ? ` for: "${params.reason}"` : '';
 
+    void animateActiveTabCursor({
+      kind: 'wait',
+      label: `Waiting ${clampedSec}s`,
+      durationMs: clampedSec * 1000,
+    });
+
     await new Promise((resolve) => setTimeout(resolve, clampedSec * 1000));
 
     return {
@@ -1601,6 +1722,8 @@ export function createAgentTools(sessionId?: string, docsPolicy?: DocsEditPolicy
     postToSocialTool,
     clickElementTool,
     verifyApplicationStatusTool,
+    scrollDownTool,
+    scrollUpTool,
     scrollPageTool,
     clickAtPositionTool,
     typeTextTool,
