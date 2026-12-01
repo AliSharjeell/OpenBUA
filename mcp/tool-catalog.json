@@ -425,8 +425,58 @@
     }
   },
   {
+    "name": "scroll_down",
+    "description": "Smoothly scrolls DOWN the active webpage, modal dialog, Google Doc, or chat/feed container to reveal lower content, more form fields, or newer messages. Automatically finds a container that can scroll downward and reports exact scroll progress and whether the bottom was reached.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "amount": {
+          "description": "Optional pixels to scroll down (e.g. 600). Defaults to 75% of the visible viewport/container height.",
+          "type": "number"
+        },
+        "pages": {
+          "description": "Optional number of viewport pages to scroll down (e.g. 0.5, 1, 1.5).",
+          "type": "number"
+        },
+        "selector": {
+          "description": "Optional CSS selector for a specific scrollable container (modal, feed, chat pane, table).",
+          "type": "string"
+        },
+        "toBottom": {
+          "description": "If true, smoothly scrolls all the way to the bottom of the container/page.",
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  {
+    "name": "scroll_up",
+    "description": "Smoothly scrolls UP the active webpage, modal dialog, Google Doc, or chat/feed container to reveal earlier content, previous form sections, or older messages. Automatically finds a container that can scroll upward and reports exact scroll progress and whether the top was reached.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "amount": {
+          "description": "Optional pixels to scroll up (e.g. 600). Defaults to 75% of the visible viewport/container height.",
+          "type": "number"
+        },
+        "pages": {
+          "description": "Optional number of viewport pages to scroll up (e.g. 0.5, 1, 1.5).",
+          "type": "number"
+        },
+        "selector": {
+          "description": "Optional CSS selector for a specific scrollable container (modal, feed, chat pane, table).",
+          "type": "string"
+        },
+        "toTop": {
+          "description": "If true, smoothly scrolls all the way to the top of the container/page.",
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  {
     "name": "scroll_page",
-    "description": "Scrolls the active webpage or chat message container down, up, top, bottom, or to a specific element to reveal older messages, more fields, or lazy-loaded elements.",
+    "description": "Smoothly scrolls the active webpage, modal, document editor, or chat container down, up, top, bottom, or to a specific element. Automatically resolves the right scrollable container in the requested direction and reports exact scroll position and boundary state.",
     "inputSchema": {
       "type": "object",
       "required": [
@@ -459,8 +509,16 @@
           ]
         },
         "selector": {
-          "description": "CSS selector if scrolling to a specific element",
+          "description": "CSS selector of a specific scrollable container or element target",
           "type": "string"
+        },
+        "amount": {
+          "description": "Optional scroll distance in pixels (e.g. 500). Defaults to 75% of the visible container height.",
+          "type": "number"
+        },
+        "pages": {
+          "description": "Optional distance in viewport pages (e.g. 0.5, 1, 2). Ignored if amount is provided.",
+          "type": "number"
         }
       }
     }
