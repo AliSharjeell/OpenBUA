@@ -57,7 +57,9 @@
     "test:mcp": "node scripts/test-mcp.mjs",
     "mcp:config": "node mcp/export-config.mjs",
     "test:mcp-clients": "node scripts/test-mcp-clients.mjs",
-    "test:forms": "node scripts/test-form-upgrades.mjs && node scripts/test-minimax-stream.mjs"
+    "test:forms": "node scripts/test-form-upgrades.mjs && node scripts/test-minimax-stream.mjs",
+    "test:scroll": "node scripts/test-scroll-engine.mjs",
+    "test:cursor": "node scripts/test-cursor-animations.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "^0.87.1",
