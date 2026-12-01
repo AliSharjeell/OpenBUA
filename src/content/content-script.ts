@@ -991,6 +991,7 @@ async function fillFormFields(
         successCount++;
         if (item.pressEnter || pressEnterAll) {
           try {
+            void agentCursor.animateKey('Enter', target);
             target.focus();
             const eventInit: KeyboardEventInit = {
               key: 'Enter',
@@ -1176,13 +1177,13 @@ function clickElement(refId?: string, selector?: string, text?: string): { succe
     primaryTarget.scrollIntoView({ behavior: 'smooth', block: 'center' });
   } catch {}
 
-  // Visual highlight: highlight the full interactive container (chat row or button) so it is never clipped by overflow:hidden
-  flashHighlight(primaryTarget);
+  // Visual highlight & connected cursor click animation on the full interactive container
+  const label = (primaryTarget.textContent || primaryTarget.getAttribute('aria-label') || primaryTarget.getAttribute('data-tooltip') || target.getAttribute('title') || '').trim().slice(0, 40);
+  flashHighlight(primaryTarget, 'click', label ? `Click "${label.slice(0, 18)}"` : 'Click');
 
   // Dispatch full interactive event sequence starting at the leaf element, bubbling through container
   simulateInteractiveClick(leafTarget, container);
 
-  const label = (primaryTarget.textContent || primaryTarget.getAttribute('aria-label') || primaryTarget.getAttribute('data-tooltip') || target.getAttribute('title') || '').trim().slice(0, 40);
   return { success: true, message: `Clicked element successfully (${primaryTarget.tagName.toLowerCase()}: "${label}")` };
 }
 
@@ -2049,6 +2050,13 @@ function clickAtPoint(
         viewport,
       };
     }
+
+    try {
+      (window as any).__OPENBUA_CURSOR__?.animateClick?.(
+        { x, y },
+        { clickCount, shiftKey: Boolean(opts.shiftKey), highlight: false }
+      );
+    } catch {}
 
     const common = {
       bubbles: true,
