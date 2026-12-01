@@ -1391,7 +1391,7 @@ async function uploadFileToElement(
 
   try {
     setNativeValue(target, fileData.fileName, fileData);
-    flashHighlight(target);
+    flashHighlight(target, 'upload', fileData.fileName);
 
     const input = target as HTMLInputElement;
     const count = input.files?.length || 0;
@@ -1815,6 +1815,10 @@ function typeTextIntoPage(
       }
     }
 
+    try {
+      (window as any).__OPENBUA_CURSOR__?.animateType?.(target, 'Typing');
+    } catch {}
+
     const lines = rawText.split('\n');
     let typed = 0;
     let newlines = 0;
@@ -1974,6 +1978,10 @@ function clipboardActionInPage(
   const { target } = resolveTypingTarget();
   // Give the editor keyboard focus first, or the shortcut is discarded.
   primeEditorFocus(target);
+
+  try {
+    (window as any).__OPENBUA_CURSOR__?.animateClipboard?.(action, target);
+  } catch {}
 
   const doc = target.ownerDocument || document;
   const view = (doc.defaultView || window) as unknown as Window & typeof globalThis;
@@ -2572,7 +2580,7 @@ async function attachFileToComposer(
     }
 
     try {
-      flashHighlight(input);
+      flashHighlight(input, 'upload', file.name);
     } catch {
       /* non-fatal */
     }
@@ -2614,8 +2622,24 @@ if (!(window as any).__OPENBUA_CONTENT_SCRIPT_INITIALIZED__) {
         break;
       }
       case 'INSPECT_PAGE_FORM': {
+        agentCursor.animateInspect('Scanning Form');
         const summary = inspectAllFormElements(request.selector);
         sendResponse({ success: true, data: summary });
+        break;
+      }
+
+      case 'CURSOR_ANIMATE': {
+        const payload = (request.payload || {}) as CursorAnimatePayload;
+        agentCursor
+          .animateAction(payload)
+          .then(() => sendResponse({ success: true }))
+          .catch((err) => sendResponse({ success: false, message: err?.message || String(err) }));
+        break;
+      }
+
+      case 'CURSOR_VISIBILITY': {
+        agentCursor.setTemporarilyHidden(Boolean(request.hidden));
+        sendResponse({ success: true });
         break;
       }
 
@@ -2742,6 +2766,7 @@ if (!(window as any).__OPENBUA_CONTENT_SCRIPT_INITIALIZED__) {
       }
 
       case 'GET_PAGE_TEXT': {
+        agentCursor.animateInspect('Reading Page');
         const dom = createDomQuery();
         // 0. Extract active, truly visible modal / dialog text (Gmail compose, popups, overlays)
         // Must be genuinely visible on screen and sufficiently sized to avoid hidden YouTube TV-sync dialogs or invisible analytics overlays
