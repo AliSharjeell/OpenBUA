@@ -344,3 +344,110 @@ export function resolveScrollableContainers(
   const atEdge = candidates.filter((c) => !canScrollInDirection(c, direction));
   return [...movable, ...atEdge];
 }
+
+export function describeScrollContainer(container: HTMLElement | Window): string {
+  if (container === window) return 'window';
+  const el = container as HTMLElement;
+  if (el.id) return `#${el.id}`;
+  const testId = el.getAttribute?.('data-testid');
+  if (testId) return `[data-testid="${testId}"]`;
+  const role = el.getAttribute?.('role');
+  if (role) return `${el.tagName.toLowerCase()}[role="${role}"]`;
+  return el.tagName ? el.tagName.toLowerCase() : 'container';
+}
+
+export function computeScrollStep(
+  container: HTMLElement | Window,
+  options: { amount?: number; pages?: number } = {}
+): number {
+  const metrics = getScrollMetrics(container);
+  const baseViewport = Math.max(260, metrics.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 720) || 720);
+
+  if (typeof options.amount === 'number' && Number.isFinite(options.amount) && options.amount > 0) {
+    return Math.round(Math.max(40, Math.min(options.amount, Math.max(baseViewport * 5, 5000))));
+  }
+
+  if (typeof options.pages === 'number' && Number.isFinite(options.pages) && options.pages > 0) {
+    const clampedPages = Math.max(0.1, Math.min(options.pages, 5));
+    return Math.round(baseViewport * clampedPages);
+  }
+
+  return Math.max(280, Math.round(baseViewport * 0.75));
+}
+
+function setContainerScrollTop(container: HTMLElement | Window, top: number) {
+  const clamped = Math.max(0, Math.round(top));
+  if (container === window) {
+    try {
+      window.scrollTo({ top: clamped, behavior: 'auto' as ScrollBehavior });
+    } catch {
+      try {
+        window.scrollTo(0, clamped);
+      } catch {}
+    }
+    const scroller = getDocumentScrollingElement();
+    if (scroller && Math.abs((window.scrollY ?? scroller.scrollTop ?? 0) - clamped) > 2) {
+      try {
+        scroller.scrollTop = clamped;
+      } catch {}
+    }
+    return;
+  }
+
+  const el = container as HTMLElement;
+  el.scrollTop = clamped;
+}
+
+/**
+ * Smoothly animate scrollTop from current position to targetTop using rAF cubic ease-in-out.
+ * Resolves only after the scroll position has settled, eliminating premature screenshots
+ * and browser smooth-scroll vs synchronous-assignment race conditions.
+ */
+export function animateContainerScrollTo(
+  container: HTMLElement | Window,
+  targetTop: number,
+  durationMs?: number
+): Promise<{ beforeTop: number; afterTop: number; movedPx: number }> {
+  const startMetrics = getScrollMetrics(container);
+  const beforeTop = startMetrics.scrollTop;
+  const clampedTarget = Math.max(0, Math.min(startMetrics.maxScroll, Math.round(targetTop)));
+  const distance = Math.abs(clampedTarget - beforeTop);
+
+  if (distance < 1) {
+    return Promise.resolve({ beforeTop, afterTop: beforeTop, movedPx: 0 });
+  }
+
+  const duration =
+    durationMs ?? Math.round(Math.min(380, Math.max(180, 150 + distance * 0.22)));
+
+  if (typeof requestAnimationFrame !== 'function' || duration <= 0) {
+    setContainerScrollTop(container, clampedTarget);
+    const afterTop = getScrollMetrics(container).scrollTop;
+    return Promise.resolve({ beforeTop, afterTop, movedPx: Math.round(afterTop - beforeTop) });
+  }
+
+  const startTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  return new Promise((resolve) => {
+    const tick = (now: number) => {
+      const elapsed = Math.max(0, now - startTime);
+      const t = Math.min(1, elapsed / duration);
+      // Cubic ease-in-out
+      const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      const nextTop = beforeTop + (clampedTarget - beforeTop) * eased;
+      setContainerScrollTop(container, nextTop);
+
+      if (t < 1) {
+        requestAnimationFrame(tick);
+      } else {
+        setContainerScrollTop(container, clampedTarget);
+        const afterTop = getScrollMetrics(container).scrollTop;
+        resolve({
+          beforeTop: Math.round(beforeTop),
+          afterTop: Math.round(afterTop),
+          movedPx: Math.round(afterTop - beforeTop),
+        });
+      }
+    };
+    requestAnimationFrame(tick);
+  });
+}
