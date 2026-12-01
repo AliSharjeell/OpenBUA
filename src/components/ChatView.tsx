@@ -10,6 +10,7 @@ import {
   Square,
   FormInput,
   ChevronDown,
+  ChevronUp,
   ChevronRight,
   AlertCircle,
   Loader2,
@@ -82,11 +83,65 @@ function getToolMeta(toolName: string) {
         desc: 'Taking visual snapshot of the webpage for verification...',
         icon: Terminal,
       };
+    case 'scroll_down':
+      return {
+        label: 'Scrolling Down',
+        desc: 'Smoothly scrolling downward to reveal more content...',
+        icon: ChevronDown,
+      };
+    case 'scroll_up':
+      return {
+        label: 'Scrolling Up',
+        desc: 'Smoothly scrolling upward to revisit earlier content...',
+        icon: ChevronUp,
+      };
     case 'scroll_page':
       return {
         label: 'Scrolling Page',
-        desc: 'Adjusting viewport to reveal additional fields...',
+        desc: 'Smoothly adjusting viewport to reveal additional fields...',
         icon: ChevronDown,
+      };
+    case 'click_at_position':
+      return {
+        label: 'Clicking Coordinates',
+        desc: 'Gliding cursor to exact position on page...',
+        icon: Compass,
+      };
+    case 'type_text':
+      return {
+        label: 'Typing Text',
+        desc: 'Typing text at the active cursor position...',
+        icon: Keyboard,
+      };
+    case 'clipboard_action':
+      return {
+        label: 'Clipboard Action',
+        desc: 'Running clipboard shortcut on active selection...',
+        icon: Copy,
+      };
+    case 'upload_file_to_form':
+      return {
+        label: 'Uploading File',
+        desc: 'Attaching file to page upload input...',
+        icon: Upload,
+      };
+    case 'inspect_page_controls':
+      return {
+        label: 'Inspecting Page Controls',
+        desc: 'Scanning visible interactive controls and inputs...',
+        icon: Terminal,
+      };
+    case 'navigate_browser_tab':
+      return {
+        label: 'Navigating Tab',
+        desc: 'Loading destination URL in active browser tab...',
+        icon: Globe,
+      };
+    case 'wait_seconds':
+      return {
+        label: 'Waiting Briefly',
+        desc: 'Pausing while page updates settle...',
+        icon: Loader2,
       };
     case 'scratchpad':
       return {
