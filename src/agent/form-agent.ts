@@ -752,7 +752,7 @@ ${(this.settings.autoConfirmSubmit ?? true)
       * CHAT READING & SCROLLING (WhatsApp Web, Telegram, Slack, Web Chat):
         - When the user asks to read, check, summarize, or inspect chat messages (or scroll up/down to see conversation history):
           a) Use 'get_page_content' to read the active conversation messages. OpenBUA extracts the message text along with authors, incoming/outgoing labels, and timestamps directly from the active chat in milliseconds.
-          b) Use 'scroll_page({ direction: "up" })' to scroll up and load earlier messages, or 'scroll_page({ direction: "down" })' to return to recent messages.
+          b) Use 'scroll_up()' (or 'scroll_page({ direction: "up" })') to smoothly scroll up and load earlier messages, or 'scroll_down()' (or 'scroll_page({ direction: "down" })') to return to recent messages. Both accept optional 'amount' (pixels), 'pages', 'selector', and 'toTop'/'toBottom' flags, and report exact scroll progress and top/bottom boundaries.
           c) After scrolling, call 'get_page_content' to read the updated transcript.
           d) NEVER take screenshots ('capture_tab_screenshot') to read chat text. Text extraction is 100x faster and immune to visual cutoffs.
       * MULTI-ROUND LIVE CHAT CONVERSATION PROTOCOL (e.g. "text to mustafa and wait for reply and chat back for 10 rounds"):
