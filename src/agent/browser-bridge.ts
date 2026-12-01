@@ -2593,134 +2593,305 @@ export async function typeActiveTabText(
   return { success: false, message: 'Could not type into the active tab.' };
 }
 
-// In-page fallback script for directly scrolling containers without relying on message ports
-function inPageScrollPage(
+// Self-contained in-page fallback script for smoothly scrolling containers without relying on message ports
+async function inPageScrollPage(
   direction: 'up' | 'down' | 'top' | 'bottom' | 'element',
   selector?: string,
-  _amount?: number,
-  _pages?: number
-): { success: boolean; message: string } {
+  amount?: number,
+  pages?: number
+): Promise<{
+  success: boolean;
+  direction: 'up' | 'down' | 'top' | 'bottom' | 'element';
+  container: string;
+  movedPx: number;
+  beforeTop: number;
+  afterTop: number;
+  maxScroll: number;
+  progressPercent: number;
+  atTop: boolean;
+  atBottom: boolean;
+  message: string;
+}> {
+  const collectRoots = (root: ParentNode = document): ParentNode[] => {
+    const out: ParentNode[] = [root];
+    const seen = new Set<ParentNode>([root]);
+    const walk = (node: ParentNode) => {
+      if (node instanceof Element && node.shadowRoot && !seen.has(node.shadowRoot)) {
+        seen.add(node.shadowRoot);
+        out.push(node.shadowRoot);
+        walk(node.shadowRoot);
+      }
+      const all = typeof (node as any).querySelectorAll === 'function' ? Array.from((node as any).querySelectorAll('*')) : [];
+      for (const el of all as Element[]) {
+        if (el.shadowRoot && !seen.has(el.shadowRoot)) {
+          seen.add(el.shadowRoot);
+          out.push(el.shadowRoot);
+          walk(el.shadowRoot);
+        }
+      }
+    };
+    try { walk(root); } catch {}
+    return out;
+  };
+
+  const queryOne = <T extends Element = HTMLElement>(sel: string): T | null => {
+    for (const r of collectRoots(document)) {
+      try {
+        const hit = (r as ParentNode).querySelector<T>(sel);
+        if (hit) return hit;
+      } catch {}
+    }
+    return null;
+  };
+
+  const queryAll = <T extends Element = HTMLElement>(sel: string): T[] => {
+    const seen = new Set<T>();
+    const res: T[] = [];
+    for (const r of collectRoots(document)) {
+      try {
+        for (const el of Array.from((r as ParentNode).querySelectorAll<T>(sel))) {
+          if (!seen.has(el)) {
+            seen.add(el);
+            res.push(el);
+          }
+        }
+      } catch {}
+    }
+    return res;
+  };
+
   const isVisible = (el: HTMLElement | null): boolean => {
     if (!el) return false;
-    const style = window.getComputedStyle(el);
-    if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
-    const rect = el.getBoundingClientRect();
-    return rect.width > 5 && rect.height > 5;
+    try {
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse' || style.opacity === '0') {
+        return false;
+      }
+      const rect = el.getBoundingClientRect();
+      return rect.width > 12 && rect.height > 12;
+    } catch {
+      return false;
+    }
+  };
+
+  const isScrollableOverflow = (ov: string | undefined) => ov === 'auto' || ov === 'scroll' || ov === 'overlay';
+  const isScrollableEl = (el: HTMLElement | null, minOverflow = 10): boolean => {
+    if (!el) return false;
+    try {
+      return isScrollableOverflow(window.getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + minOverflow;
+    } catch {
+      return false;
+    }
+  };
+
+  const getDocScroller = (): HTMLElement => (document.scrollingElement || document.documentElement || document.body) as HTMLElement;
+
+  const isDocScrollable = (): boolean => {
+    try {
+      const hs = document.documentElement ? window.getComputedStyle(document.documentElement) : null;
+      const bs = document.body ? window.getComputedStyle(document.body) : null;
+      const hLocked = hs?.overflowY === 'hidden' || hs?.overflowY === 'clip';
+      const bLocked = bs?.overflowY === 'hidden' || bs?.overflowY === 'clip';
+      if (hLocked && (bLocked || !bs || bs.overflowY === 'visible')) return false;
+      const sc = getDocScroller();
+      const ch = window.innerHeight || sc.clientHeight || 0;
+      const sh = Math.max(sc.scrollHeight || 0, document.documentElement?.scrollHeight || 0, document.body?.scrollHeight || 0);
+      return sh > ch + 16;
+    } catch {
+      return true;
+    }
+  };
+
+  const readMetrics = (target: HTMLElement | Window) => {
+    if (target === window) {
+      const sc = getDocScroller();
+      const ch = window.innerHeight || sc.clientHeight || 0;
+      const sh = Math.max(sc.scrollHeight || 0, document.documentElement?.scrollHeight || 0, document.body?.scrollHeight || 0);
+      const maxScroll = Math.max(0, sh - ch);
+      const scrollTop = Math.max(0, window.scrollY ?? window.pageYOffset ?? sc.scrollTop ?? 0);
+      return {
+        scrollTop,
+        maxScroll,
+        clientHeight: ch,
+        atTop: scrollTop <= 1,
+        atBottom: maxScroll <= 1 || scrollTop >= maxScroll - 2,
+        progressPercent: maxScroll > 0 ? Math.min(100, Math.max(0, Math.round((scrollTop / maxScroll) * 100))) : 100,
+      };
+    }
+    const el = target as HTMLElement;
+    const maxScroll = Math.max(0, (el.scrollHeight || 0) - (el.clientHeight || 0));
+    const scrollTop = Math.max(0, el.scrollTop || 0);
+    return {
+      scrollTop,
+      maxScroll,
+      clientHeight: el.clientHeight || 0,
+      atTop: scrollTop <= 1,
+      atBottom: maxScroll <= 1 || scrollTop >= maxScroll - 2,
+      progressPercent: maxScroll > 0 ? Math.min(100, Math.max(0, Math.round((scrollTop / maxScroll) * 100))) : 100,
+    };
+  };
+
+  const canMove = (target: HTMLElement | Window): boolean => {
+    if (direction === 'element') return true;
+    const m = readMetrics(target);
+    if (m.maxScroll <= 2) return false;
+    return direction === 'up' || direction === 'top' ? !m.atTop : !m.atBottom;
+  };
+
+  const setTop = (target: HTMLElement | Window, top: number) => {
+    const clamped = Math.max(0, Math.round(top));
+    if (target === window) {
+      try { window.scrollTo({ top: clamped, behavior: 'auto' as ScrollBehavior }); } catch { try { window.scrollTo(0, clamped); } catch {} }
+      const sc = getDocScroller();
+      if (sc && Math.abs((window.scrollY ?? sc.scrollTop ?? 0) - clamped) > 2) {
+        try { sc.scrollTop = clamped; } catch {}
+      }
+      return;
+    }
+    (target as HTMLElement).scrollTop = clamped;
+  };
+
+  const smoothScrollTo = (target: HTMLElement | Window, targetTop: number): Promise<void> => {
+    const startM = readMetrics(target);
+    const clampedTarget = Math.max(0, Math.min(startM.maxScroll, Math.round(targetTop)));
+    const dist = Math.abs(clampedTarget - startM.scrollTop);
+    if (dist < 1) return Promise.resolve();
+    if (typeof requestAnimationFrame !== 'function') {
+      setTop(target, clampedTarget);
+      return Promise.resolve();
+    }
+    const dur = Math.round(Math.min(360, Math.max(170, 140 + dist * 0.22)));
+    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    return new Promise((resolve) => {
+      const frame = (now: number) => {
+        const p = Math.min(1, Math.max(0, now - t0) / dur);
+        const eased = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+        setTop(target, startM.scrollTop + (clampedTarget - startM.scrollTop) * eased);
+        if (p < 1) requestAnimationFrame(frame);
+        else { setTop(target, clampedTarget); resolve(); }
+      };
+      requestAnimationFrame(frame);
+    });
   };
 
   if (direction === 'element' && selector) {
-    const el = document.querySelector<HTMLElement>(selector);
-    if (el) {
-      try {
-        el.scrollIntoView({ behavior: 'auto', block: 'center', inline: 'nearest' });
-      } catch {
-        el.scrollIntoView();
+    const el = queryOne<HTMLElement>(selector);
+    if (!el) {
+      return {
+        success: false,
+        direction,
+        container: selector,
+        movedPx: 0,
+        beforeTop: 0,
+        afterTop: 0,
+        maxScroll: 0,
+        progressPercent: 0,
+        atTop: false,
+        atBottom: false,
+        message: `Could not find element matching "${selector}" to scroll into view.`,
+      };
+    }
+    let p = el.parentElement;
+    while (p && p !== document.body && p !== document.documentElement) {
+      if (isScrollableEl(p, 10)) {
+        const er = el.getBoundingClientRect();
+        const pr = p.getBoundingClientRect();
+        if (er.top < pr.top + 20 || er.bottom > pr.bottom - 20) {
+          await smoothScrollTo(p, p.scrollTop + (er.top - pr.top) - (p.clientHeight / 2 - er.height / 2));
+        }
       }
+      p = p.parentElement;
+    }
+    const er = el.getBoundingClientRect();
+    const vh = window.innerHeight || 720;
+    const beforeWin = readMetrics(window);
+    if (er.top < 24 || er.bottom > vh - 24) {
+      await smoothScrollTo(window, beforeWin.scrollTop + er.top - Math.max(40, (vh - er.height) / 2));
+    }
+    try { (window as any).__OPENBUA_CURSOR__?.animateScroll?.('element', { container: el }); } catch {}
+    const afterWin = readMetrics(window);
+    return {
+      success: true,
+      direction,
+      container: selector,
+      movedPx: Math.round(afterWin.scrollTop - beforeWin.scrollTop),
+      beforeTop: Math.round(beforeWin.scrollTop),
+      afterTop: Math.round(afterWin.scrollTop),
+      maxScroll: Math.round(afterWin.maxScroll),
+      progressPercent: afterWin.progressPercent,
+      atTop: afterWin.atTop,
+      atBottom: afterWin.atBottom,
+      message: `Scrolled smoothly to element "${selector}"`,
+    };
+  }
+
+  const candidates: Array<HTMLElement | Window> = [];
+  const addCandidate = (c: HTMLElement | Window | null | undefined) => {
+    if (c && !candidates.includes(c)) candidates.push(c);
+  };
+
+  if (selector) {
+    const el = queryOne<HTMLElement>(selector);
+    if (el) {
+      if (isScrollableEl(el, 8)) addCandidate(el);
+      const child = Array.from(el.querySelectorAll<HTMLElement>('*')).find((c) => isVisible(c) && isScrollableEl(c, 8));
+      if (child) addCandidate(child);
       let p = el.parentElement;
       while (p && p !== document.body && p !== document.documentElement) {
-        const s = window.getComputedStyle(p);
-        if ((s.overflowY === 'auto' || s.overflowY === 'scroll') && p.scrollHeight > p.clientHeight + 10) {
-          const elRect = el.getBoundingClientRect();
-          const pRect = p.getBoundingClientRect();
-          if (elRect.top < pRect.top || elRect.bottom > pRect.bottom) {
-            p.scrollTop += (elRect.top - pRect.top) - (p.clientHeight / 2 - elRect.height / 2);
-          }
-        }
+        if (isScrollableEl(p, 8)) { addCandidate(p); break; }
         p = p.parentElement;
       }
-      return { success: true, message: `Scrolled to element "${selector}"` };
+      addCandidate(el);
     }
-  }
-
-  let container: HTMLElement | Window = window;
-
-  // 1. Explicit selector if provided
-  if (selector) {
-    try {
-      const el = document.querySelector<HTMLElement>(selector);
-      if (el) {
-        const style = window.getComputedStyle(el);
-        if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 10) {
-          container = el;
-        } else {
-          const scrollableChild = Array.from(el.querySelectorAll<HTMLElement>('*')).find((c) => {
-            const s = window.getComputedStyle(c);
-            return (s.overflowY === 'auto' || s.overflowY === 'scroll') && c.scrollHeight > c.clientHeight + 10;
-          });
-          if (scrollableChild) container = scrollableChild;
-        }
-      }
-    } catch {}
-  }
-
-  // 2. Active modal or dialog scroll container (LinkedIn Easy Apply, Workable, Greenhouse, Ashby, popups)
-  if (container === window) {
-    const activeDialog = document.querySelector<HTMLElement>(
+  } else {
+    const dialogs = queryAll<HTMLElement>(
       'div[role="dialog"]:not([aria-hidden="true"]), dialog[open], [aria-modal="true"], .artdeco-modal, .modal'
-    );
-    if (activeDialog && isVisible(activeDialog)) {
-      const dialogScrollables = Array.from(activeDialog.querySelectorAll<HTMLElement>('*')).filter((c) => {
-        if (!isVisible(c)) return false;
-        const s = window.getComputedStyle(c);
-        return (s.overflowY === 'auto' || s.overflowY === 'scroll') && c.scrollHeight > c.clientHeight + 20;
-      });
-      if (dialogScrollables.length > 0) {
-        dialogScrollables.sort((a, b) => (b.clientHeight * b.clientWidth) - (a.clientHeight * a.clientWidth));
-        container = dialogScrollables[0];
-      } else if (activeDialog.scrollHeight > activeDialog.clientHeight + 20) {
-        container = activeDialog;
-      }
+    ).filter((d) => {
+      if (!isVisible(d)) return false;
+      const r = d.getBoundingClientRect();
+      return r.width >= 180 && r.height >= 140;
+    });
+    for (const d of dialogs) {
+      const scs = Array.from(d.querySelectorAll<HTMLElement>('*')).filter((c) => isVisible(c) && isScrollableEl(c, 16));
+      scs.sort((a, b) => b.clientHeight * b.clientWidth - a.clientHeight * a.clientWidth);
+      for (const sc of scs) addCandidate(sc);
+      if (isScrollableEl(d, 16)) addCandidate(d);
     }
-  }
 
-  // 3. WhatsApp Web active conversation messages panel (#main)
-  if (container === window) {
-    const mainPane = document.querySelector<HTMLElement>('#main');
+    const docsEditor = queryOne<HTMLElement>('.kix-appview-editor');
+    if (docsEditor && isVisible(docsEditor) && docsEditor.scrollHeight > docsEditor.clientHeight + 16) {
+      addCandidate(docsEditor);
+    }
+
+    const mainPane = queryOne<HTMLElement>('#main');
     if (mainPane && isVisible(mainPane)) {
-      const whatsappSelectors = [
+      for (const sel of [
         '#main div[data-testid="conversation-panel-messages"]',
         '#main div[role="application"]',
         '#main .copyable-area > div[tabindex="0"]',
         '#main .copyable-area > div:nth-child(2)',
         '#main .copyable-area > div',
-        '#main div[tabindex="0"]',
-        '#main div[tabindex="-1"]',
-      ];
-      for (const sel of whatsappSelectors) {
-        const el = document.querySelector<HTMLElement>(sel);
-        if (el && el.scrollHeight > el.clientHeight + 20) {
-          container = el;
-          break;
-        }
+      ]) {
+        const el = queryOne<HTMLElement>(sel);
+        if (el && el.scrollHeight > el.clientHeight + 20) addCandidate(el);
       }
-      if (container === window) {
-        const mainChildren = Array.from(mainPane.querySelectorAll<HTMLElement>('*'));
-        for (const child of mainChildren) {
-          if (child.scrollHeight > child.clientHeight + 30) {
-            const style = window.getComputedStyle(child);
-            if (style.overflowY === 'auto' || style.overflowY === 'scroll') {
-              container = child;
-              break;
-            }
-          }
-        }
+      for (const child of Array.from(mainPane.querySelectorAll<HTMLElement>('*'))) {
+        if (isScrollableEl(child, 24)) addCandidate(child);
       }
     }
-  }
 
-  // 3. WhatsApp Web contact list (#pane-side)
-  if (container === window) {
-    const paneSide = document.querySelector<HTMLElement>('#pane-side, div[data-testid="chat-list"]');
-    if (paneSide && isVisible(paneSide) && paneSide.scrollHeight > paneSide.clientHeight + 20) {
-      container = paneSide;
+    const activeEl = document.activeElement as HTMLElement | null;
+    if (activeEl && activeEl !== document.body && activeEl !== document.documentElement) {
+      let p: HTMLElement | null = activeEl;
+      while (p && p !== document.body && p !== document.documentElement) {
+        if (isVisible(p) && isScrollableEl(p, 16) && p.clientHeight >= 100) addCandidate(p);
+        p = p.parentElement;
+      }
     }
-  }
 
-  // 4. Common web app chat and feed containers (Slack, Discord, Telegram, YouTube comments, modal dialogs)
-  if (container === window) {
-    const commonAppSelectors = [
-      'div[role="dialog"] [class*="scroll" i]',
-      'div[role="dialog"]',
+    for (const sel of [
+      '#pane-side',
+      'div[data-testid="chat-list"]',
       '[data-qa="slack_kit_scrollbar"]',
       '[data-qa="message_pane"]',
       '[class*="messagesWrapper"]',
@@ -2730,109 +2901,100 @@ function inPageScrollPage(
       'ytd-item-section-renderer #contents',
       '[role="feed"]',
       '[role="log"]',
-    ];
-    for (const sel of commonAppSelectors) {
-      try {
-        const el = document.querySelector<HTMLElement>(sel);
-        if (el && isVisible(el) && el.scrollHeight > el.clientHeight + 20) {
-          container = el;
-          break;
-        }
-      } catch {}
+      'main',
+    ]) {
+      const el = queryOne<HTMLElement>(sel);
+      if (el && isVisible(el) && isScrollableEl(el, 20)) addCandidate(el);
     }
+
+    if (isDocScrollable()) addCandidate(window);
+
+    const large = queryAll<HTMLElement>('div, section, main, article, aside')
+      .filter((el) => el.clientHeight >= 140 && el.clientWidth >= 140 && isVisible(el) && isScrollableEl(el, 24))
+      .sort((a, b) => b.clientHeight * b.clientWidth - a.clientHeight * a.clientWidth);
+    for (const el of large.slice(0, 5)) addCandidate(el);
   }
 
-  // 5. Check if main document is scrollable
-  if (container === window) {
-    const docScrollable =
-      document.documentElement.scrollHeight > window.innerHeight + 50 ||
-      document.body.scrollHeight > window.innerHeight + 50;
+  addCandidate(window);
 
-    if (!docScrollable) {
-      let largest: HTMLElement | null = null;
-      let maxArea = 0;
-      const candidates = Array.from(document.querySelectorAll<HTMLElement>('div, section, main, article'));
-      for (const el of candidates) {
-        if (el.scrollHeight > el.clientHeight + 40 && el.clientHeight > 150 && el.clientWidth > 150 && isVisible(el)) {
-          const style = window.getComputedStyle(el);
-          if (style.overflowY === 'auto' || style.overflowY === 'scroll') {
-            const area = el.clientHeight * el.clientWidth;
-            if (area > maxArea) {
-              maxArea = area;
-              largest = el;
-            }
-          }
-        }
-      }
-      if (largest) container = largest;
-    }
+  const ordered = [...candidates.filter((c) => canMove(c)), ...candidates.filter((c) => !canMove(c))];
+  const attempts = selector ? [ordered[0]] : ordered.slice(0, 3);
+
+  let chosen: HTMLElement | Window = ordered[0] || window;
+  let beforeM = readMetrics(chosen);
+  let afterM = beforeM;
+  let movedPx = 0;
+
+  for (const candidate of attempts) {
+    const startM = readMetrics(candidate);
+    const baseVh = Math.max(260, startM.clientHeight || window.innerHeight || 720);
+    const step =
+      typeof amount === 'number' && amount > 0
+        ? Math.round(Math.max(40, Math.min(amount, Math.max(baseVh * 5, 5000))))
+        : typeof pages === 'number' && pages > 0
+          ? Math.round(baseVh * Math.max(0.1, Math.min(pages, 5)))
+          : Math.max(280, Math.round(baseVh * 0.75));
+
+    let targetTop = startM.scrollTop;
+    if (direction === 'top') targetTop = 0;
+    else if (direction === 'bottom') targetTop = startM.maxScroll;
+    else if (direction === 'down') targetTop = Math.min(startM.maxScroll, startM.scrollTop + step);
+    else if (direction === 'up') targetTop = Math.max(0, startM.scrollTop - step);
+
+    try {
+      const alreadyEdge = direction === 'up' || direction === 'top' ? startM.atTop : startM.atBottom;
+      (window as any).__OPENBUA_CURSOR__?.animateScroll?.(direction, {
+        container: candidate,
+        atBoundary: alreadyEdge,
+        movedPx: alreadyEdge ? 0 : Math.round(targetTop - startM.scrollTop),
+      });
+    } catch {}
+
+    await smoothScrollTo(candidate, targetTop);
+
+    const deltaY = direction === 'up' || direction === 'top' ? -step : step;
+    const evTarget: EventTarget = candidate === window ? getDocScroller() : candidate;
+    try { evTarget.dispatchEvent(new Event('scroll', { bubbles: true, cancelable: false })); } catch {}
+    try {
+      evTarget.dispatchEvent(new WheelEvent('wheel', { deltaY, deltaMode: 0, bubbles: true, cancelable: true, view: window }));
+    } catch {}
+
+    const endM = readMetrics(candidate);
+    chosen = candidate;
+    beforeM = startM;
+    afterM = endM;
+    movedPx = Math.round(endM.scrollTop - startM.scrollTop);
+
+    if (Math.abs(movedPx) >= 2) break;
+    if (!attempts.some((other) => other !== candidate && canMove(other))) break;
   }
 
-  if (container === window) {
-    const amount = Math.round(window.innerHeight * 0.75);
-    if (direction === 'top') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } else if (direction === 'bottom') {
-      window.scrollTo({ top: document.documentElement.scrollHeight || document.body.scrollHeight, behavior: 'smooth' });
-    } else if (direction === 'down') {
-      window.scrollBy({ top: amount, behavior: 'smooth' });
-    } else if (direction === 'up') {
-      window.scrollBy({ top: -amount, behavior: 'smooth' });
-    }
-    return { success: true, message: `Scrolled window ${direction} (${amount}px)` };
-  }
+  const label =
+    chosen === window
+      ? 'window'
+      : (chosen as HTMLElement).id
+        ? `#${(chosen as HTMLElement).id}`
+        : (chosen as HTMLElement).getAttribute?.('data-testid') || (chosen as HTMLElement).tagName.toLowerCase();
 
-  const el = container as HTMLElement;
-  const amount = Math.max(350, Math.round(el.clientHeight * 0.75));
-  const beforeTop = el.scrollTop;
-  const delta = direction === 'up' || direction === 'top' ? -amount : amount;
+  const isUp = direction === 'up' || direction === 'top';
+  const atRequestedEdge = isUp ? afterM.atTop : afterM.atBottom;
+  const message =
+    Math.abs(movedPx) < 2 && atRequestedEdge
+      ? `Already at the ${isUp ? 'top' : 'bottom'} of <${label}> (scrollTop: ${Math.round(afterM.scrollTop)} / ${Math.round(afterM.maxScroll)}, ${afterM.progressPercent}%).`
+      : `Scrolled <${label}> ${direction} by ${Math.abs(movedPx)}px (scrollTop: ${Math.round(beforeM.scrollTop)} -> ${Math.round(afterM.scrollTop)} / ${Math.round(afterM.maxScroll)}, ${afterM.progressPercent}%)${afterM.atTop ? ' [reached top]' : afterM.atBottom ? ' [reached bottom]' : ''}.`;
 
-  if (direction === 'top') {
-    el.scrollTop = 0;
-    try { el.scrollTo({ top: 0, behavior: 'smooth' }); } catch {}
-  } else if (direction === 'bottom') {
-    el.scrollTop = el.scrollHeight;
-    try { el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }); } catch {}
-  } else if (direction === 'down') {
-    const prev = el.scrollTop;
-    try { el.scrollBy({ top: amount, behavior: 'smooth' }); } catch {}
-    if (el.scrollTop === prev) {
-      el.scrollTop += amount;
-    }
-  } else if (direction === 'up') {
-    const prev = el.scrollTop;
-    try { el.scrollBy({ top: -amount, behavior: 'smooth' }); } catch {}
-    if (el.scrollTop === prev) {
-      el.scrollTop = Math.max(0, el.scrollTop - amount);
-    }
-  }
-
-  el.dispatchEvent(new Event('scroll', { bubbles: true, cancelable: false }));
-
-  try {
-    const rect = el.getBoundingClientRect();
-    const wheelEvent = new WheelEvent('wheel', {
-      deltaY: delta,
-      deltaMode: 0,
-      bubbles: true,
-      cancelable: true,
-      view: window,
-      clientX: Math.round(rect.left + Math.min(rect.width / 2, 200)),
-      clientY: Math.round(rect.top + Math.min(rect.height / 2, 200)),
-    });
-    el.dispatchEvent(wheelEvent);
-  } catch {}
-
-  try {
-    const key = direction === 'top' ? 'Home' : direction === 'bottom' ? 'End' : direction === 'up' ? 'PageUp' : 'PageDown';
-    el.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }));
-    el.dispatchEvent(new KeyboardEvent('keyup', { key, code: key, bubbles: true, cancelable: true }));
-  } catch {}
-
-  const containerLabel = el.id ? `#${el.id}` : (el.getAttribute('data-testid') || el.tagName.toLowerCase());
   return {
     success: true,
-    message: `Scrolled <${containerLabel}> ${direction} (scrollTop: ${Math.round(beforeTop)} -> ${Math.round(el.scrollTop)}, max: ${el.scrollHeight})`,
+    direction,
+    container: label,
+    movedPx,
+    beforeTop: Math.round(beforeM.scrollTop),
+    afterTop: Math.round(afterM.scrollTop),
+    maxScroll: Math.round(afterM.maxScroll),
+    progressPercent: afterM.progressPercent,
+    atTop: afterM.atTop,
+    atBottom: afterM.atBottom,
+    message,
   };
 }
 
