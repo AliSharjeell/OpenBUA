@@ -451,3 +451,241 @@ export function animateContainerScrollTo(
     requestAnimationFrame(tick);
   });
 }
+
+function dispatchScrollSignals(
+  container: HTMLElement | Window,
+  direction: ScrollDirection,
+  deltaY: number,
+  dispatchKeyFallback = false
+) {
+  const target: EventTarget = container === window ? (document.scrollingElement || document.documentElement || window) : container;
+  try {
+    target.dispatchEvent(new Event('scroll', { bubbles: true, cancelable: false }));
+  } catch {}
+
+  try {
+    let clientX = Math.round((window.innerWidth || 1280) * 0.5);
+    let clientY = Math.round((window.innerHeight || 720) * 0.5);
+    if (container !== window && typeof HTMLElement !== 'undefined' && container instanceof HTMLElement) {
+      const rect = container.getBoundingClientRect();
+      clientX = Math.round(rect.left + rect.width * 0.5);
+      clientY = Math.round(rect.top + rect.height * 0.5);
+    }
+    target.dispatchEvent(
+      new WheelEvent('wheel', {
+        deltaY,
+        deltaMode: 0,
+        bubbles: true,
+        cancelable: true,
+        view: window,
+        clientX,
+        clientY,
+      })
+    );
+  } catch {}
+
+  if (dispatchKeyFallback && container !== window) {
+    try {
+      const key =
+        direction === 'top' ? 'Home' : direction === 'bottom' ? 'End' : direction === 'up' ? 'PageUp' : 'PageDown';
+      target.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }));
+      target.dispatchEvent(new KeyboardEvent('keyup', { key, code: key, bubbles: true, cancelable: true }));
+    } catch {}
+  }
+}
+
+async function scrollToElementSmart(selector: string, durationMs?: number): Promise<ScrollResult> {
+  const el = querySelectorDeep<HTMLElement>(selector);
+  if (!el) {
+    return {
+      success: false,
+      direction: 'element',
+      container: selector,
+      movedPx: 0,
+      beforeTop: 0,
+      afterTop: 0,
+      maxScroll: 0,
+      progressPercent: 0,
+      atTop: false,
+      atBottom: false,
+      message: `Could not find element matching "${selector}" to scroll into view.`,
+    };
+  }
+
+  // Smoothly scroll any scrollable ancestors first
+  let totalMoved = 0;
+  let lastBefore = 0;
+  let lastAfter = 0;
+  let lastMax = 0;
+  let p = el.parentElement;
+  while (p && p !== document.body && p !== document.documentElement) {
+    if (isScrollableElement(p, 10)) {
+      const elRect = el.getBoundingClientRect();
+      const pRect = p.getBoundingClientRect();
+      if (elRect.top < pRect.top + 20 || elRect.bottom > pRect.bottom - 20) {
+        const targetTop = p.scrollTop + (elRect.top - pRect.top) - (p.clientHeight / 2 - elRect.height / 2);
+        const moved = await animateContainerScrollTo(p, targetTop, durationMs);
+        totalMoved += moved.movedPx;
+        lastBefore = moved.beforeTop;
+        lastAfter = moved.afterTop;
+        lastMax = getScrollMetrics(p).maxScroll;
+      }
+    }
+    p = p.parentElement;
+  }
+
+  // Then align the element inside the main viewport smoothly if still off-screen
+  const rect = el.getBoundingClientRect();
+  const vh = window.innerHeight || 720;
+  if (rect.top < 24 || rect.bottom > vh - 24) {
+    const winMetrics = getScrollMetrics(window);
+    const targetWinTop = winMetrics.scrollTop + rect.top - Math.max(40, (vh - rect.height) / 2);
+    const moved = await animateContainerScrollTo(window, targetWinTop, durationMs);
+    if (Math.abs(moved.movedPx) > 0) {
+      totalMoved += moved.movedPx;
+      lastBefore = moved.beforeTop;
+      lastAfter = moved.afterTop;
+      lastMax = winMetrics.maxScroll;
+    } else {
+      try {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+      } catch {
+        try { el.scrollIntoView(); } catch {}
+      }
+    }
+  }
+
+  try {
+    const cursor = (window as any).__OPENBUA_CURSOR__;
+    if (cursor?.animateScroll) {
+      await cursor.animateScroll('element', { container: el, label: 'Scrolled to Element' });
+    }
+    if (cursor?.highlightElement) {
+      cursor.highlightElement(el, '#38bdf8', 1100);
+    }
+  } catch {}
+
+  const metrics = getScrollMetrics(window);
+  return {
+    success: true,
+    direction: 'element',
+    container: selector,
+    movedPx: totalMoved,
+    beforeTop: lastBefore,
+    afterTop: lastAfter,
+    maxScroll: lastMax || metrics.maxScroll,
+    progressPercent: metrics.progressPercent,
+    atTop: metrics.atTop,
+    atBottom: metrics.atBottom,
+    message: `Scrolled smoothly to element "${selector}" (moved ${totalMoved}px).`,
+  };
+}
+
+/**
+ * Primary smart smooth-scroll entry point supporting both directions (up/down),
+ * top/bottom jumps, element targeting, fallback container recovery, and connected
+ * cursor animations.
+ */
+export async function scrollPageSmart(options: ScrollOptions): Promise<ScrollResult> {
+  const { direction, selector, amount, pages, durationMs } = options;
+
+  if (direction === 'element' && selector) {
+    return scrollToElementSmart(selector, durationMs);
+  }
+
+  const candidates = resolveScrollableContainers(selector, direction);
+  let chosen = candidates[0] || window;
+  let beforeMetrics = getScrollMetrics(chosen);
+  let afterMetrics = beforeMetrics;
+  let movedPx = 0;
+
+  // Attempt primary candidate and automatically fall back if it didn't move and wasn't locked by selector
+  const attempts = selector ? [chosen] : candidates.slice(0, 3);
+
+  for (const candidate of attempts) {
+    const startM = getScrollMetrics(candidate);
+    const step = computeScrollStep(candidate, { amount, pages });
+
+    let targetTop = startM.scrollTop;
+    if (direction === 'top') targetTop = 0;
+    else if (direction === 'bottom') targetTop = startM.maxScroll;
+    else if (direction === 'down') targetTop = Math.min(startM.maxScroll, startM.scrollTop + step);
+    else if (direction === 'up') targetTop = Math.max(0, startM.scrollTop - step);
+
+    const deltaY = direction === 'up' || direction === 'top' ? -step : step;
+
+    // Kick off connected cursor scroll animation alongside the smooth scroll
+    const cursorPromise = (async () => {
+      try {
+        const cursor = (window as any).__OPENBUA_CURSOR__;
+        if (cursor?.animateScroll) {
+          const alreadyEdge =
+            (direction === 'up' || direction === 'top') ? startM.atTop : startM.atBottom;
+          await cursor.animateScroll(direction, {
+            container: candidate,
+            atBoundary: alreadyEdge,
+            movedPx: alreadyEdge ? 0 : Math.round(targetTop - startM.scrollTop),
+          });
+        }
+      } catch {}
+    })();
+
+    const scrollOutcome = await animateContainerScrollTo(candidate, targetTop, durationMs);
+    await cursorPromise;
+
+    dispatchScrollSignals(candidate, direction, deltaY, scrollOutcome.movedPx === 0 && startM.maxScroll > 10);
+
+    const endM = getScrollMetrics(candidate);
+    chosen = candidate;
+    beforeMetrics = startM;
+    afterMetrics = endM;
+    movedPx = Math.round(endM.scrollTop - startM.scrollTop);
+
+    if (Math.abs(movedPx) >= 2) {
+      // Trigger subtle boundary glow if we just arrived at top/bottom
+      const hitEdge = (direction === 'up' || direction === 'top') ? endM.atTop : endM.atBottom;
+      if (hitEdge) {
+        try {
+          const cursor = (window as any).__OPENBUA_CURSOR__;
+          cursor?.animateScroll?.(direction, { container: candidate, atBoundary: true, movedPx });
+        } catch {}
+      }
+      break;
+    }
+
+    // If this container is genuinely at the requested boundary and no other movable candidate exists, stop
+    if (!attempts.some((other) => other !== candidate && canScrollInDirection(other, direction))) {
+      break;
+    }
+  }
+
+  const label = describeScrollContainer(chosen);
+  const isUp = direction === 'up' || direction === 'top';
+  const atRequestedBoundary = isUp ? afterMetrics.atTop : afterMetrics.atBottom;
+
+  let message: string;
+  if (Math.abs(movedPx) < 2 && atRequestedBoundary) {
+    message = `Already at the ${isUp ? 'top' : 'bottom'} of <${label}> (scrollTop: ${Math.round(afterMetrics.scrollTop)} / ${Math.round(afterMetrics.maxScroll)}, ${afterMetrics.progressPercent}%).`;
+  } else {
+    const boundaryNote = afterMetrics.atTop
+      ? ' [reached top]'
+      : afterMetrics.atBottom
+        ? ' [reached bottom]'
+        : '';
+    message = `Scrolled <${label}> ${direction} by ${Math.abs(movedPx)}px (scrollTop: ${Math.round(beforeMetrics.scrollTop)} -> ${Math.round(afterMetrics.scrollTop)} / ${Math.round(afterMetrics.maxScroll)}, ${afterMetrics.progressPercent}%)${boundaryNote}.`;
+  }
+
+  return {
+    success: true,
+    direction,
+    container: label,
+    movedPx,
+    beforeTop: Math.round(beforeMetrics.scrollTop),
+    afterTop: Math.round(afterMetrics.scrollTop),
+    maxScroll: Math.round(afterMetrics.maxScroll),
+    progressPercent: afterMetrics.progressPercent,
+    atTop: afterMetrics.atTop,
+    atBottom: afterMetrics.atBottom,
+    message,
+  };
+}
