@@ -616,6 +616,124 @@ export class AgentCursorController {
       }, 150);
     }
   }
+
+  /**
+   * Smoothly glide to the scrollable container center and play directional
+   * scroll chevron waves, subtle travel nudge, and optional boundary edge pulse.
+   */
+  public async animateScroll(
+    direction: 'up' | 'down' | 'top' | 'bottom' | 'element',
+    options: {
+      container?: HTMLElement | Window | null;
+      x?: number;
+      y?: number;
+      label?: string;
+      atBoundary?: boolean;
+      movedPx?: number;
+    } = {}
+  ): Promise<void> {
+    this.markAction('scroll');
+    const vw = typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280;
+    const vh = typeof window !== 'undefined' ? window.innerHeight || 720 : 720;
+
+    let targetX = options.x ?? Math.round(vw * 0.52);
+    let targetY = options.y ?? Math.round(vh * 0.5);
+    let containerRect: { left: number; top: number; width: number; height: number } | null = null;
+
+    if (options.container && options.container !== window && typeof HTMLElement !== 'undefined' && options.container instanceof HTMLElement) {
+      try {
+        const rect = options.container.getBoundingClientRect();
+        if (rect.width > 20 && rect.height > 20) {
+          containerRect = rect;
+          targetX = options.x ?? Math.round(rect.left + rect.width * 0.5);
+          targetY = options.y ?? Math.round(rect.top + rect.height * 0.5);
+        }
+      } catch {}
+    }
+
+    const isUp = direction === 'up' || direction === 'top';
+    const accent = isUp ? '#38bdf8' : '#6366f1';
+
+    await this.moveTo(targetX, targetY, { durationMs: 210, trailColor: accent });
+
+    const fxLayer = this.getFxLayer();
+    const cursorImg = this.getCursorImg();
+
+    if (cursorImg) {
+      const nudge = isUp ? -10 : 10;
+      cursorImg.style.transform = `translateY(${nudge}px) scale(0.95)`;
+      setTimeout(() => {
+        if (this.cursorImg) {
+          this.cursorImg.style.transform = 'translateY(0px) scale(1)';
+        }
+      }, 280);
+    }
+
+    // Spawn directional scroll chevron wave
+    if (fxLayer && direction !== 'element') {
+      const symbol = direction === 'top' ? '⤒' : direction === 'bottom' ? '⤓' : isUp ? '▲' : '▼';
+      const animName = isUp ? 'openbuaScrollChevronUp' : 'openbuaScrollChevronDown';
+      for (let i = 0; i < 3; i++) {
+        const chev = document.createElement('div');
+        chev.className = 'openbua-scroll-chevron';
+        chev.textContent = symbol;
+        chev.style.cssText = [
+          'position: fixed',
+          `left: ${Math.round(this.x + 12)}px`,
+          `top: ${Math.round(this.y + (isUp ? -8 - i * 8 : 14 + i * 8))}px`,
+          'font-size: 11px',
+          'font-weight: 700',
+          `color: ${accent}`,
+          `text-shadow: 0 0 10px ${accent}bb`,
+          'pointer-events: none',
+          'opacity: 0',
+          `animation: ${animName} 480ms cubic-bezier(0.22, 1, 0.36, 1) ${i * 75}ms forwards`,
+        ].join('; ');
+        fxLayer.appendChild(chev);
+        setTimeout(() => chev.remove(), 560 + i * 75);
+      }
+    }
+
+    this.spawnRipple(this.x, this.y, accent, 24);
+
+    if (options.atBoundary && fxLayer) {
+      const edge = document.createElement('div');
+      edge.className = 'openbua-scroll-boundary';
+      const left = containerRect ? Math.max(0, Math.round(containerRect.left)) : 0;
+      const width = containerRect ? Math.min(vw, Math.round(containerRect.width)) : vw;
+      const top = isUp
+        ? (containerRect ? Math.max(0, Math.round(containerRect.top)) : 0)
+        : (containerRect ? Math.min(vh - 4, Math.round(containerRect.top + containerRect.height - 4)) : vh - 4);
+      edge.style.cssText = [
+        'position: fixed',
+        `left: ${left}px`,
+        `top: ${top}px`,
+        `width: ${width}px`,
+        'height: 4px',
+        `background: linear-gradient(90deg, transparent, ${accent}, transparent)`,
+        `box-shadow: 0 0 16px ${accent}`,
+        'pointer-events: none',
+        'animation: openbuaEdgePulse 520ms ease forwards',
+      ].join('; ');
+      fxLayer.appendChild(edge);
+      setTimeout(() => edge.remove(), 560);
+    }
+
+    const defaultLabel =
+      options.atBoundary && options.movedPx === 0
+        ? (isUp ? 'At Top' : 'At Bottom')
+        : direction === 'up'
+          ? 'Scroll ↑'
+          : direction === 'down'
+            ? 'Scroll ↓'
+            : direction === 'top'
+              ? 'Scroll Top ⤒'
+              : direction === 'bottom'
+                ? 'Scroll Bottom ⤓'
+                : 'Scroll to Element';
+
+    this.showBadge(options.label || defaultLabel, accent, 850);
+  }
 }
 
 let singletonCursor: AgentCursorController | null = null;
