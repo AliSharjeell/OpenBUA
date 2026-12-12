@@ -5,6 +5,8 @@ import { createDomQuery } from '../agent/dom-query';
 import { registerGlobalAgentCursor, type CursorAnimatePayload } from './agent-cursor';
 import { scrollPageSmart, type ScrollDirection } from './scroll-engine';
 
+import { installRecorder } from './record';
+installRecorder();
 const agentCursor = registerGlobalAgentCursor();
 
 export interface FormElementDescriptor {
