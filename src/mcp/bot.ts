@@ -28,7 +28,10 @@ async function execute(op:string,args:{name?:string;params?:Record<string,unknow
   if(op==='workflow'){
     const action=String(args.name||'read');
     const {current,saved}=await workflow(id,action,{...params,scope:config.scope});
-    return {recording:!!current,count:current?.steps.length,example:saved?describeWorkflow(saved):undefined};
+    const frames = params.includeFrames === true && !current
+      ? saved?.steps.flatMap(step => step.image ? [step.image] : [])
+      : undefined;
+    return {recording:!!current,count:current?.steps.length,example:saved?describeWorkflow(saved):undefined,frames};
   }
   const [active]=await chrome.tabs.query({windowId:id,active:true});
   if(op==='preview'){
@@ -67,7 +70,7 @@ while(connected){
       let response;
       try {response={id:command.id,value:await execute(command.op,command.args||{})};}
       catch(e){response={id:command.id,error:String(e)}}
-      if(command.op!=='preview') output.textContent=(command.args?.name||command.op)+'\n'+JSON.stringify(response,null,2).slice(0,5000);
+      if(command.op!=='preview') output.textContent=(command.args?.name||command.op)+'\n'+JSON.stringify(response,(field,value)=>field==='frames'?undefined:value,2).slice(0,5000);
       await request('/extension/result',response);
     }
   } catch(e){

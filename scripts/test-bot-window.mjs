@@ -64,7 +64,14 @@ try {
  assert.match((await call('preview')).value.frame,/^data:image\/jpeg/);
  assert.equal((await call('workflow','start')).value.recording,true);
  await fixturePage.getByRole('button').click();
+ await call('workflow','mark',{reason:'Wait until the next draft'});
+ assert.equal((await call('workflow','frame')).value.recording,true);
  const saved=(await call('workflow','stop')).value.example;
+ assert.match(saved,/Wait until the next draft/);
+ assert.doesNotMatch(saved,/base64/);
+ assert.equal((await call('workflow','read')).value.frames,undefined);
+ const review=await call('workflow','read',{includeFrames:true});
+ assert.match(review.value.frames[0],/^data:image\/jpeg/);
  assert.match(saved,/Save draft/);
  assert.doesNotMatch(saved,/private-demo/);
  if(process.env.OPENBUA_TEST_CLI){
