@@ -29,7 +29,7 @@ async function execute(op:string,args:{name?:string;params?:Record<string,unknow
     const action=String(args.name||'read');
     const {current,saved}=await workflow(id,action,{...params,scope:config.scope});
     const frames = params.includeFrames === true && !current
-      ? saved?.steps.flatMap(step => step.image ? [step.image] : [])
+      ? saved?.steps.flatMap(step => step.image ? [{ at: step.at, image: step.image }] : [])
       : undefined;
     return {recording:!!current,count:current?.steps.length,example:saved?describeWorkflow(saved):undefined,frames};
   }

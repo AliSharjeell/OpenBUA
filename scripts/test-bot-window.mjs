@@ -71,7 +71,7 @@ try {
  assert.doesNotMatch(saved,/base64/);
  assert.equal((await call('workflow','read')).value.frames,undefined);
  const review=await call('workflow','read',{includeFrames:true});
- assert.match(review.value.frames[0],/^data:image\/jpeg/);
+ assert.match(review.value.frames[0].image,/^data:image\/jpeg/);
  assert.match(saved,/Save draft/);
  assert.doesNotMatch(saved,/private-demo/);
  if(process.env.OPENBUA_TEST_CLI){
