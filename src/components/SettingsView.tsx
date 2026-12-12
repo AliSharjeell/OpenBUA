@@ -1,3 +1,4 @@
+import { Subscriptions } from './Subscriptions';
 import { Connections } from './Connections';
 import { McpSettings } from './McpSettings';
 import React, { useState, useEffect } from 'react';
@@ -461,6 +462,7 @@ export function SettingsView({ settings, onSettingsSaved, activeTab, onTabChange
             )}
           </div>
 
+          <Subscriptions apply={(url,key,model)=>{setActiveProvider('openai');setOpenaiUrl(url);setOpenaiKey(key);setOpenaiModel(model);setSelectedMode('byok')}}/>
           {/* Provider Switcher */}
           <div className="flex rounded-full bg-zinc-900 p-0.5 border border-zinc-800">
             <button
