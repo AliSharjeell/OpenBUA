@@ -26,6 +26,12 @@ See [Forms and live agent UI](FORM-WORKFLOW.md) for MiniMax low-effort setup, th
 
 Build the extension with `npm ci` and `npm run build`. Open `chrome://extensions`, enable Developer mode, choose **Load unpacked** and select `dist`. If that folder is already installed, reload the extension. Refresh any web pages that were open before the reload.
 
+### Bring your own subscription
+
+Install your vendor's CLI and sign in using the login command shown in **Settings → BYOK → Bring your own subscription**. Run `npm run subscriptions` from this folder, keep the helper open and paste its temporary key into that panel. Select the provider, click **Refresh models**, choose a model and click **Use this subscription**. Save settings and select BYOK. This replaces the OpenAI-compatible fields, so keep a copy of any custom endpoint you want to restore. Restarting the helper generates a new key.
+
+The helper uses a local connection on port 32157. It sends text and page structure through the selected CLI. It supports [ChatGPT via Codex](https://developers.openai.com/api/docs/models), [Claude Code](https://code.claude.com/docs/en/model-config), [OpenCode](https://opencode.ai/docs/zen), [Cursor](https://cursor.com/cli) and [Grok](https://docs.x.ai/developers/pricing). Model discovery is adapted from [Bring Your Own Subscription](https://github.com/AliSharjeell/bring-your-own-subscription). When the CLI cannot list models, the panel labels its suggestions. Claude uses aliases. Availability and usage charges depend on your account. The existing direct API settings remain available.
+
 ### Record a workflow
 
 Open **Record a workflow** in the side panel. Describe the goal or repeat rule if helpful. For example, “Read the attendance for the course I name and report the percentage.” Start recording, then demonstrate the task across tabs in that window. The recorder logs actions, accessible labels, visible context and elapsed time. It skips password fields and does not record keystrokes. Clipboard excerpts are optional. Avoid sensitive pages even with filtering enabled.
