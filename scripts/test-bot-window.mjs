@@ -38,13 +38,14 @@ try {
   return res.json();
  }
  await tab.getByText('Connected to '+scope,{exact:false}).waitFor({timeout:16000});
+ const fixturePage=ctx.pages().filter(p=>p.url().startsWith(url)).at(-1);
+ await fixturePage.getByRole('button').waitFor();
  const run=JSON.stringify(await call('tool','list_browser_tabs'));
  assert.match(run,/Open tabs \(1 total\)/);
  assert.match((await call('tool','switch_browser_tab',{tabId:other})).error,/Outside/);
  assert.match((await call('preview')).value.frame,/^data:image\/jpeg/);
  assert.equal((await call('workflow','start')).value.recording,true);
- const target=(await Promise.all(ctx.pages().filter(q=>q.url().startsWith(url)).map(async q=>[q,await q.evaluate(()=>document.title)]))).at(-1)[0];
- await target.getByRole('button').click();
+ await fixturePage.getByRole('button').click();
  const saved=(await call('workflow','stop')).value.example;
  assert.match(saved,/Save draft/);
  assert.doesNotMatch(saved,/private-demo/);
