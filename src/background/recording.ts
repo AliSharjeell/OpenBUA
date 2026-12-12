@@ -24,6 +24,20 @@ export function installRecording() {
     flow.steps.push(step);
     await chrome.storage.session.set({[recordingKey(id)]:flow});
   }
+  chrome.tabs.onRemoved.addListener((tabId,{windowId,isWindowClosing})=>{
+    if(isWindowClosing) return;
+    void serialize(async()=>{
+      const key='bridge:'+windowId;
+      const config=(await chrome.storage.session.get(key))[key];
+      if(config?.tabId!==tabId) return;
+      await chrome.storage.session.remove(key);
+      const flow=await current(windowId);
+      if(flow?.scope===config.scope){
+        await chrome.storage.session.remove(recordingKey(windowId));
+        await broadcast(windowId);
+      }
+    }).catch(()=>{});
+  });
   chrome.windows.onRemoved.addListener(id=>{ void serialize(()=>chrome.storage.session.remove(recordingKey(id))); });
   chrome.tabs.onActivated.addListener(({tabId,windowId})=>{
     void serialize(async()=>{
@@ -38,7 +52,11 @@ export function installRecording() {
       const tab=sender.tab;
       if(msg.type!=='OPENBUA_RECORD'){
         if(!tab?.id || !tab.url?.startsWith('http')) return {};
-        if(msg.type==='OPENBUA_RECORDING_STATE') return signal(await current(tab.windowId));
+        if(msg.type==='OPENBUA_RECORDING_STATE'){
+          const flow=await current(tab.windowId);
+          if(flow) await chrome.action.setBadgeText({tabId:tab.id,text:'REC'});
+          return signal(flow);
+        }
         if(tab.active) await append(tab.windowId,{...msg.step,site:new URL(tab.url).origin,tab:tab.id});
         return {};
       }
