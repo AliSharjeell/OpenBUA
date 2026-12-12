@@ -1,3 +1,4 @@
+import { Connections } from './Connections';
 import { McpSettings } from './McpSettings';
 import React, { useState, useEffect } from 'react';
 import { AppSettings, ProviderType, ModelMode, SettingsTab } from '../types';
@@ -740,6 +741,7 @@ export function SettingsView({ settings, onSettingsSaved, activeTab, onTabChange
             <span className="text-[10px] text-zinc-500">Connect external MCP clients</span>
           </div>
 
+          <Connections />
           <McpSettings />
         </div>
       )}
