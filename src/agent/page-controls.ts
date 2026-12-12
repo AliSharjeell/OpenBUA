@@ -2,7 +2,7 @@
 export async function inPageControls(options: { selector?: string; offset?: number; limit?: number; optionOffset?: number; optionQuery?: string } = {}) {
   /** Self-contained: serialized alongside DOM observers into the page. */
   function nearbyChoiceQuestion(node: HTMLElement): string {
-    const choiceSelector = 'input[type="radio"],input[type="checkbox"],[role="radio"],[role="checkbox"]';
+    const choiceSelector = 'input[type="radio"],input[type="checkbox"],[role="radio"],[role="checkbox"],button[aria-pressed],[role="button"][aria-pressed]';
     let container = node.parentElement;
     for (let depth = 0; container && depth < 9; depth++, container = container.parentElement) {
       // Never cross into a container holding another question or free-text answer.
@@ -143,7 +143,7 @@ export async function inPageControls(options: { selector?: string; offset?: numb
       }).find(Boolean) : '';
     const groupLabel = (group ? text(group.querySelector(':scope > legend')?.textContent || group.getAttribute('aria-label') ||
       (group.getAttribute('aria-labelledby') || '').split(/\s+/).map(id => (group.getRootNode() as Document | ShadowRoot).getElementById(id)?.textContent || '').join(' ')) :
-      node.matches('input[type="radio"],input[type="checkbox"]') && node.getAttribute('aria-label') !== name(node) ? text(node.getAttribute('aria-label'), 1200) : buttonQuestion) || (node.matches('input[type="radio"],input[type="checkbox"],[role="radio"],[role="checkbox"]') ? nearbyChoiceQuestion(node) : '');
+      node.matches('input[type="radio"],input[type="checkbox"]') && node.getAttribute('aria-label') !== name(node) ? text(node.getAttribute('aria-label'), 1200) : buttonQuestion) || (node.matches('input[type="radio"],input[type="checkbox"],[role="radio"],[role="checkbox"],button[aria-pressed],[role="button"][aria-pressed]') ? nearbyChoiceQuestion(node) : '');
     const left = Math.max(0, bounds.left), top = Math.max(0, bounds.top), right = Math.min(innerWidth, bounds.right), bottom = Math.min(innerHeight, bounds.bottom);
     let clickPoint: { x: number; y: number } | null = null;
     if (right > left && bottom > top) {
