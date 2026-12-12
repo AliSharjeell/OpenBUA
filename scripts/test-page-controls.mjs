@@ -8,6 +8,8 @@ try {
     document.body.innerHTML = `<label for="email">Email address</label><input id="email" type="email" required value="bad-email">
       <input type="password" value="do-not-expose-secret"><input type="file" style="display:none" accept="application/pdf">
       <select aria-label="City">${Array.from({ length: 150 }, (_, i) => `<option value="city-${i}" ${i === 145 ? 'selected' : ''}>City ${i}</option>`).join('')}</select>
+      <div><p>Can you work weekends?</p><button aria-pressed="false">Yes</button><button aria-pressed="true">No</button></div>
+      <div><p>Can you travel?</p><p>Do you have a car?</p><button aria-pressed="false">Yes</button><button aria-pressed="false">No</button></div>
       <button disabled>Unavailable</button><button aria-label="Open settings"><svg></svg></button>
       <a href="/next">Continue reading</a><div role="switch" aria-checked="true" tabindex="0">Notifications</div>
       <div role="combobox" aria-expanded="true" aria-haspopup="listbox" tabindex="0">Choose a city</div>
@@ -41,6 +43,9 @@ try {
   assert.equal(controls.find(item => item.type === 'password').value, '[redacted]');
   assert.equal(JSON.stringify(controls).includes('do-not-expose-secret'), false);
   assert.equal(controls.find(item => item.type === 'file').accept, 'application/pdf');
+  assert.equal(find('Yes').group, 'Can you work weekends?');
+  assert.equal(find('No').pressed, 'true');
+  assert.equal(controls.filter(item => item.label === 'Yes')[1].group, undefined);
   assert.equal(find('Unavailable').disabled, true);
   assert.equal(find('Inert action').disabled, true);
   assert.equal(find('Hidden action'), undefined);
