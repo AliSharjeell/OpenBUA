@@ -22,6 +22,26 @@ Built with **`@earendil-works/pi-agent-core`** and **`@earendil-works/pi-ai`**, 
 
 See [Forms and live agent UI](FORM-WORKFLOW.md) for MiniMax low-effort setup, the form recovery workflow, new chat controls, and focused regression tests.
 
+## Connect a browser, record a task or use WhatsApp
+
+Build the extension with `npm ci` and `npm run build`. Open `chrome://extensions`, enable Developer mode, choose **Load unpacked** and select `dist`. If that folder is already installed, reload the extension. Refresh any web pages that were open before the reload.
+
+### Record a workflow
+
+Open **Record a workflow** in the side panel. Describe the goal or repeat rule if helpful. For example, “Read the attendance for the course I name and report the percentage.” Start recording, then demonstrate the task across tabs in that window. The recorder logs actions, accessible labels, visible context and elapsed time. It skips password fields and does not record keystrokes. Clipboard excerpts are optional. Avoid sensitive pages even with filtering enabled.
+
+Use **Mark wait** to explain a delay. A visible challenge or loading indicator can also give the agent a hint. Complete sign-in and verification yourself. Use **Save visible frame** to keep a screenshot for your own review. Recordings support up to 120 steps and five frames. **Stop & save** replaces the last example in this context. Review it, choose **Add example to chat**, then edit and send. The model receives the text steps and checks the current page. Saved screenshots stay out of the prompt. Use **Delete** to remove the example.
+
+### Pair with BUA Bots
+
+On the same computer, get a pairing code from the bot's **Connections** panel. In OpenBUA, go to **Settings → MCP**, paste the code and choose **Open bot window**. Repeat for each bot. Keep the pinned activity tab open and put only pages the bot may read or operate in that window. Chrome shares signed-in accounts across windows in the profile. The bot's selected model drives its actions. Choose **Return to mini-desktop** in BUA Bots to revoke the connection.
+
+For Chrome mini-desktops run `bash scripts/install-desktop.sh` on the Linux x64 desktop host after building. On Windows with Ubuntu in WSL, run `wsl -d Ubuntu -- bash scripts/install-desktop.sh` from this checkout. The host needs Node 18+, Python 3, curl and Chrome's Linux dependencies. A compatible agent-gui-terminal launcher loads the bundle on the next desktop start.
+
+### WhatsApp agent
+
+Open **Settings → MCP**, enter a dedicated WhatsApp Agent Platform key and choose **Connect WhatsApp**. Send the displayed code to your agent in WhatsApp. Wait for **Connected** before sending tasks. One panel owns this connection. Keep it open. Paired text requests can operate that browser window and use the saved example. Replies go to the paired chat. Disconnect before changing owners or using the key elsewhere.
+
 ## Why OpenBUA? In-Browser Execution vs Cloud Browser-Use
 
 | Capability | OpenBUA | Traditional Cloud Browser-Use |
