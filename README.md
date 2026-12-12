@@ -293,7 +293,7 @@ Autonomous AI browser agent, browser-use Chrome extension, in-browser AI automat
 
 ## Privacy Policy
 
-OpenBUA is completely client-side. We do not operate external application servers and do not collect, track, log, or sell your browsing history, personal data, or form inputs. Read our full policy in [PRIVACY.md](PRIVACY.md).
+OpenBUA runs in Chrome. The models, bots, MCP clients and messaging services you connect may receive page content and task results. See [Privacy](PRIVACY.md) for storage and sharing details.
 
 ---
 
