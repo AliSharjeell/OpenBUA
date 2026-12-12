@@ -1,6 +1,7 @@
 import { createRelay } from './relay.mjs';
 import { randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { readFile,writeFile,cp,mkdir } from 'node:fs/promises';
 import { dirname,join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,11 +11,44 @@ if(!/^buabot-[a-z0-9-]+$/.test(scope)) throw Error('Invalid desktop name');
 const dir=join(root,'sessions',scope);
 const file=join(dir,'desktop.json');
 if(args[0]==='call'){
-  const {port,token}=JSON.parse(await readFile(file,'utf8'));
-  const response=await fetch('http://127.0.0.1:'+port+'/command',{method:'POST',
-    headers:{Authorization:'Bearer '+token},body:Buffer.from(args[1],'base64url'),redirect:'error'});
-  if(!response.ok) throw Error('Desktop connection failed');
-  console.log(await response.text());
+  const deadline = Date.now() + 6500;
+  let problem = 'The desktop is running, but its browser was launched without OpenBUA. Restart the desktop with the updated launcher.';
+  let connection;
+  // Chrome starts asynchronously. Retry readiness checks only, never a browser action.
+  while (Date.now() < deadline) {
+    try {
+      const config = JSON.parse(await readFile(file, 'utf8'));
+      if (config.scope !== scope || !Number.isInteger(config.port) || !config.token) throw Error();
+      const url = 'http://127.0.0.1:' + config.port;
+      const headers = {Authorization: 'Bearer ' + config.token};
+      problem = 'The desktop is running, but the OpenBUA browser has stopped. Restart the mini-desktop.';
+      const health = await fetch(url + '/health', {
+        headers, redirect: 'error', signal: AbortSignal.timeout(1000),
+      });
+      if (health.ok && (await health.json()).extensionConnected) {
+        connection = {url, headers};
+        break;
+      }
+      if (health.ok) problem = 'Chrome is running, but the pinned OpenBUA tab is disconnected. Reopen that tab or restart the mini-desktop.';
+    } catch {
+      // A previous launch may still be replacing its session file.
+    }
+    await delay(200);
+  }
+  if (!connection) {
+    console.log(JSON.stringify({error: problem}));
+  } else {
+    try {
+      const response = await fetch(connection.url + '/command', {
+        method: 'POST', headers: connection.headers, redirect: 'error',
+        body: Buffer.from(args[1], 'base64url'), signal: AbortSignal.timeout(47000),
+      });
+      const result = await response.json();
+      console.log(JSON.stringify(response.ok || result.error ? result : {error: 'OpenBUA rejected the browser command.'}));
+    } catch {
+      console.log(JSON.stringify({error: 'OpenBUA lost the connection. Check the page before repeating the action.'}));
+    }
+  }
 } else {
   const token=randomBytes(32).toString('hex');
   const relay=createRelay({token});
