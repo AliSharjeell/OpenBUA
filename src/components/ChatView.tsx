@@ -273,6 +273,7 @@ function formatThoughtDuration(ms?: number, fallbackLength?: number): string {
   return `${mins}m ${remainingSecs}s`;
 }
 
+import { WorkflowBar } from './WorkflowBar';
 export function ChatView({
   activeSessionId = 'session_default',
   messages,
@@ -964,6 +965,7 @@ export function ChatView({
           </div>
         )}
 
+        <WorkflowBar insert={handleInputChange} />
         {/* Rounder, Sleek Low-Height Floating Input Box with Drop Shadow */}
         <div className="pointer-events-auto relative flex items-end bg-zinc-900/95 rounded-[24px] border border-zinc-800/90 focus-within:border-zinc-700 transition-colors p-1 pl-1.5 pr-1 shadow-2xl shadow-black/70">
           {/* Start of Bar: Plus Button for Memory Document Upload */}
