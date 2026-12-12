@@ -8,7 +8,7 @@ import spawn from 'cross-spawn';
 import { discoverModels } from './discovery.mjs';
 
 const vendors = {
-  codex: ['codex','gpt-6-luna','gpt-6.2-sol','gpt-6.2-astra'],
+  codex: ['codex','gpt-6-luna','gpt-6.3-astra','gpt-6.2-sol','gpt-6.2-astra'],
   claude: ['claude','haiku','sonnet','opus','fable'],
   opencode: ['opencode','opencode/big-pickle','opencode/mimo-v2.5-free','opencode/glm-5.3-flash-free'],
   cursor: ['cursor-agent','auto','composer-2.5'],
@@ -41,7 +41,7 @@ async function run(provider,model,input,cwd,signal){
     claude:['-p','--tools','','--output-format','text',...choice],
     opencode:['run','--format','json',...choice],
     cursor:['-p','--output-format','text',...choice],
-    grok:['--no-auto-update','--prompt-file',join(cwd,'task.txt'),...choice],
+    grok:['--no-auto-update','--tools','','--prompt-file',join(cwd,'task.txt'),...choice],
   }[provider];
   const child=spawn(vendors[provider][0],args,{cwd,signal,windowsHide:true,
     env:{...process.env,NO_COLOR:'1',OPENCODE_CONFIG_CONTENT:JSON.stringify({permission:{'*':'deny'}})}});
