@@ -22,23 +22,41 @@ try {
  const bg=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker');
  const other=await bg.evaluate(async url=>(await chrome.windows.create({url})).tabs[0].id,url);
  const page=await ctx.newPage();
+ page.setDefaultTimeout(8000);
  await page.goto('chrome-extension://'+bg.url().split('/')[2]+'/sidepanel.html');
+ await page.setViewportSize({width:420,height:840});
+ await page.getByText('Record a workflow',{exact:true}).click();
+ await page.getByText('Start recording',{exact:true}).click();
+ await page.getByText('Discard',{exact:true}).click();
+ await page.getByText('Start recording',{exact:true}).waitFor();
+ await page.getByTitle('Open Menu').click();
+ await page.getByText('Settings',{exact:true}).first().click();
+ await page.getByRole('button',{name:'BYOK',exact:true}).click();
+ await page.getByText('Bring your own subscription',{exact:true}).click();
+ assert.equal(await page.locator('select[aria-label="Subscription provider"] option').count(),5);
+ await page.getByRole('button',{name:'MCP',exact:true}).click();
+ await page.getByPlaceholder('WhatsApp agent API key').waitFor();
  const pair=process.env.OPENBUA_TEST_CODE||port+':'+token+':bot-test';
  const [p,t,scope]=pair.split(':');
  const bridge=ctx.waitForEvent('page',{predicate:page=>page.url().includes('bot.html'),timeout:12000});
- const win=await bg.evaluate(async ({url,config})=>{
-   const win=await chrome.windows.create({url});
-   await chrome.storage.session.set({['bridge:'+win.id]:config});
-   await chrome.tabs.create({windowId:win.id,url:chrome.runtime.getURL('bot.html'),active:false,pinned:true});
-   return win.id;
- },{url,config:{port:Number(p),token:t,scope}});
+ await page.getByPlaceholder('Bot pairing code').fill(pair);
+ await page.getByRole('button',{name:'Open bot window'}).click();
  const tab=await bridge;
  async function call(op,name,params={}){
   const res=await fetch('http://127.0.0.1:'+p+'/command',{method:'POST',headers:{Authorization:'Bearer '+t},body:JSON.stringify({op,args:{name,params}})});
   return res.json();
  }
  await tab.getByText('Connected to '+scope,{exact:false}).waitFor({timeout:16000});
- const fixturePage=ctx.pages().filter(p=>p.url().startsWith(url)).at(-1);
+ const win=await tab.evaluate(async()=> (await chrome.windows.getCurrent()).id);
+ await bg.evaluate(async ({win,url})=>{
+   const [target]=await chrome.tabs.query({windowId:win,active:true});
+   await chrome.tabs.update(target.id,{url});
+ },{win,url});
+ const fixturePage=await (async()=>{
+   const blank=ctx.pages().find(p=>p.url()==='about:blank' && p!==ctx.pages()[0]);
+   if(blank)await blank.waitForURL(url+'/');
+   return ctx.pages().filter(p=>p.url().startsWith(url)).at(-1);
+ })();
  await fixturePage.getByRole('button').waitFor();
  const run=JSON.stringify(await call('tool','list_browser_tabs'));
  assert.match(run,/Open tabs \(1 total\)/);
