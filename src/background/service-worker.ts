@@ -3,6 +3,8 @@ import { installWindowCoordinator } from './window-coordinator';
 // Supports Google Chrome (native side panel) and Arc Browser, Brave, Edge, Opera (floating panel window fallback)
 import { captureScheduled } from '../agent/screenshot-capture';
 
+import { installRecording } from './recording';
+installRecording();
 installWindowCoordinator();
 
 const SIDEPANEL_PATH = 'sidepanel.html';
