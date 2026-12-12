@@ -5,6 +5,20 @@ import { captureScheduled } from '../agent/screenshot-capture';
 
 import { installRecording } from './recording';
 installRecording();
+chrome.windows.onRemoved.addListener(id=>{void chrome.storage.session.remove('bridge:'+id);});
+async function startMiniDesktop(){
+  if(!chrome.runtime.getManifest().name.endsWith('(BUABots)')) return;
+  const config=await (await fetch(chrome.runtime.getURL('desktop.json'))).json();
+  const win=await chrome.windows.getLastFocused({windowTypes:['normal']});
+  if(!win.id) return;
+  await chrome.storage.session.set({['bridge:'+win.id]:config});
+  const url=chrome.runtime.getURL('bot.html');
+  const existing=(await chrome.tabs.query({windowId:win.id})).find(t=>t.url===url);
+  if(existing?.id) await chrome.tabs.reload(existing.id);
+  else await chrome.tabs.create({windowId:win.id,pinned:true,active:false,url});
+}
+chrome.runtime.onInstalled.addListener(()=>void startMiniDesktop());
+chrome.runtime.onStartup.addListener(()=>void startMiniDesktop());
 installWindowCoordinator();
 
 const SIDEPANEL_PATH = 'sidepanel.html';
