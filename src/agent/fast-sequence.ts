@@ -1,17 +1,23 @@
 import {
   clickActiveTabElement,
+  closeBrowserTab,
+  createNewTab,
   fillActiveTabFields,
   getActiveTab,
   pressKeyCombination,
+  resolveElementHref,
   scrollActiveTab,
+  switchTab,
 } from './browser-bridge';
 
 export interface FastStep {
-  readonly op: 'click' | 'fill' | 'wait_for' | 'scroll' | 'key';
+  readonly op: 'click' | 'fill' | 'wait_for' | 'scroll' | 'key' | 'new_tab' | 'switch_tab' | 'close_tab';
   readonly refId?: string;
   readonly selector?: string;
   readonly text?: string;
   readonly value?: string;
+  readonly url?: string;
+  readonly tabId?: number;
   readonly pressEnter?: boolean;
   readonly direction?: 'up' | 'down' | 'top' | 'bottom' | 'element';
   readonly key?: string;
@@ -185,12 +191,12 @@ export async function runFastSteps(
 ): Promise<FastSequenceResult> {
   const started = Date.now();
   const outcomes: FastStepOutcome[] = [];
-  const tab = await getActiveTab();
-  const tabId = tab?.id;
 
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i];
     const stepStart = Date.now();
+    const activeTab = await getActiveTab();
+    const tabId = activeTab?.id;
     const waitMs = Math.max(0, Math.min(5000, step.waitForMs ?? (i === 0 ? 500 : 1800)));
 
     try {
@@ -378,6 +384,99 @@ export async function runFastSteps(
           elapsedMs: Date.now() - stepStart,
           message: res.message,
         });
+        continue;
+      }
+
+      if (step.op === 'new_tab') {
+        let targetUrl = (step.url || '').trim();
+        if (!targetUrl && step.refId) {
+          targetUrl = (await resolveElementHref(step.refId)) || '';
+        }
+        if (!/^https?:\/\//i.test(targetUrl)) {
+          outcomes.push({
+            index: i,
+            op: step.op,
+            ok: false,
+            elapsedMs: Date.now() - stepStart,
+            message: `No HTTP/HTTPS URL resolved for new_tab (${step.url || step.refId || ''})`,
+          });
+          if (stopOnError) {
+            return {
+              ok: false,
+              completed: outcomes.filter((o) => o.ok).length,
+              total: steps.length,
+              failedAt: i,
+              totalElapsedMs: Date.now() - started,
+              steps: outcomes,
+            };
+          }
+          continue;
+        }
+        const newId = await createNewTab(targetUrl);
+        const ok = Boolean(newId);
+        outcomes.push({
+          index: i,
+          op: step.op,
+          ok,
+          elapsedMs: Date.now() - stepStart,
+          message: ok ? `Opened tab ${newId} (${targetUrl})` : `Failed to open tab (${targetUrl})`,
+        });
+        if (!ok && stopOnError) {
+          return {
+            ok: false,
+            completed: outcomes.filter((o) => o.ok).length,
+            total: steps.length,
+            failedAt: i,
+            totalElapsedMs: Date.now() - started,
+            steps: outcomes,
+          };
+        }
+        continue;
+      }
+
+      if (step.op === 'switch_tab') {
+        const ok = typeof step.tabId === 'number' ? await switchTab(step.tabId) : false;
+        outcomes.push({
+          index: i,
+          op: step.op,
+          ok,
+          elapsedMs: Date.now() - stepStart,
+          message: ok ? `Switched to tab ${step.tabId}` : `Failed to switch to tab ${step.tabId}`,
+        });
+        if (!ok && stopOnError) {
+          return {
+            ok: false,
+            completed: outcomes.filter((o) => o.ok).length,
+            total: steps.length,
+            failedAt: i,
+            totalElapsedMs: Date.now() - started,
+            steps: outcomes,
+          };
+        }
+        continue;
+      }
+
+      if (step.op === 'close_tab') {
+        const res = await closeBrowserTab(step.tabId);
+        outcomes.push({
+          index: i,
+          op: step.op,
+          ok: res.success,
+          elapsedMs: Date.now() - stepStart,
+          message: res.success
+            ? `Closed tab ${res.closedTabId ?? ''}${res.activeTab ? ` -> active tab ${res.activeTab.id}` : ''}`
+            : `Failed to close tab ${step.tabId ?? '(active)'}`,
+        });
+        if (!res.success && stopOnError) {
+          return {
+            ok: false,
+            completed: outcomes.filter((o) => o.ok).length,
+            total: steps.length,
+            failedAt: i,
+            totalElapsedMs: Date.now() - started,
+            steps: outcomes,
+          };
+        }
         continue;
       }
     } catch (err: any) {

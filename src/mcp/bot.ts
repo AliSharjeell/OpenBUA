@@ -54,7 +54,8 @@ async function execute(op:string,args:{name?:string;params?:Record<string,unknow
     return {frame:after?.id===active.id && after.url===active.url?frame:null};
   }
   if(op!=='tool'||!args.name||!allowed.has(args.name)) throw new Error('Unsupported bot operation');
-  if(['open_new_tab','navigate_browser_tab'].includes(args.name) && !/^https?:\/\//i.test(String(params.url))) throw new Error('Use an HTTP or HTTPS URL');
+  if(args.name==='navigate_browser_tab' && !/^https?:\/\//i.test(String(params.url))) throw new Error('Use an HTTP or HTTPS URL');
+  if(args.name==='open_new_tab' && !/^https?:\/\//i.test(String(params.url||'')) && !/^af_[a-zA-Z0-9_-]+$/.test(String(params.refId||''))) throw new Error('Use an HTTP/HTTPS URL or a link refId');
   if(params.tabId!==undefined){
     const target=await chrome.tabs.get(Number(params.tabId));
     if(target.windowId!==id || target.id===tab?.id || target.url?.startsWith('chrome-extension:')) throw new Error('Outside this bot window');
@@ -64,7 +65,7 @@ async function execute(op:string,args:{name?:string;params?:Record<string,unknow
   const content=redact(result.content??result);
   // Keep the action result even when the next document is still loading.
   if(args.observe===true && Array.isArray(content) &&
-    ['click_element','fill_form_fields','run_steps','scroll_page','navigate_browser_tab'].includes(args.name)){
+    ['click_element','fill_form_fields','run_steps','scroll_page','navigate_browser_tab','open_new_tab','switch_browser_tab','close_tab'].includes(args.name)){
     try {
       const state=await runtime.command('tool',{name:'inspect_page_controls',params:{compact:true,limit:20}});
       if(Array.isArray(state.content))return [...content,...redact(state.content)];
