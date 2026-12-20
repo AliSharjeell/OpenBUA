@@ -49,6 +49,21 @@ export function resolveChromeBinary(baseDir = root, options = {}) {
   return platform === 'darwin' ? (arch === 'arm64' ? macArm : macX64) : linux64;
 }
 
+export function desktopArgs(scope, args, platform = process.platform) {
+  if (platform !== 'linux' || !scope.startsWith('buabot-')) return args;
+  const defaults = [
+    '--renderer-process-limit=4',
+    '--disable-default-apps',
+    '--disable-sync',
+    '--no-pings',
+    '--metrics-recording-only',
+    '--disable-features=MediaRouter,OptimizationHints,InterestFeedContentSuggestions,BackForwardCache',
+  ];
+  // Keep explicit agui settings, including its stricter lite profile.
+  const supplied = new Set(args.map(arg => arg.split('=', 1)[0]));
+  return [...defaults.filter(arg => !supplied.has(arg.split('=', 1)[0])), ...args];
+}
+
 async function main() {
   const [scope, ...args] = process.argv.slice(2);
   if (!/^(?:buabot|macos|agui)-[a-z0-9-]+$/.test(scope || '')) {
@@ -123,7 +138,7 @@ async function main() {
     await writeFile(join(dir, 'manifest.json'), JSON.stringify(manifest));
     await writeFile(file, JSON.stringify({ port, token, scope }), { mode: 0o600 });
     const chromeBin = resolveChromeBinary(root);
-    const child = spawn(chromeBin, ['--load-extension=' + dir, ...args], { stdio: 'inherit' });
+    const child = spawn(chromeBin, ['--load-extension=' + dir, ...desktopArgs(scope, args)], { stdio: 'inherit' });
     for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => child.kill(signal));
     child.on('exit', async (code) => {
       await relay.close();
