@@ -547,9 +547,21 @@ export async function saveChatHistoryForTab(tabKey: string, messages: ChatMessag
     const prior = await getStorageItem<RequestRecord[]>(archiveKey, []);
     const merged = new Map(prior.map(m => [m.id,m]));
     for (const request of dropped) merged.set(request.id,request);
-    const retained = Array.from(merged.values()).slice(-500);
+    const retained: RequestRecord[] = [];
+    let remaining = 512 * 1024;
+    for (const request of Array.from(merged.values()).reverse()) {
+      if (request.content.length > remaining) continue;
+      retained.push(request);
+      remaining -= request.content.length;
+      if (retained.length === 500) break;
+    }
+    retained.reverse();
     if (retained.length !== prior.length || retained.some((m,i) => m.id !== prior[i].id || m.content !== prior[i].content)) {
-      await setStorageItem(archiveKey,retained);
+      try {
+        await setStorageItem(archiveKey, retained);
+      } catch {
+        console.warn('[OpenBUA] Request archive unavailable. Saving recent chat only.');
+      }
     }
   }
   const trimmed = messages.slice(-100);
