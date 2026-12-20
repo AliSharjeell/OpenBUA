@@ -42,8 +42,8 @@ try {
  await page.getByPlaceholder('Bot pairing code').fill(pair);
  await page.getByRole('button',{name:'Open bot window'}).click();
  const tab=await bridge;
- async function call(op,name,params={}){
-  const res=await fetch('http://127.0.0.1:'+p+'/command',{method:'POST',headers:{Authorization:'Bearer '+t},body:JSON.stringify({op,args:{name,params}})});
+ async function call(op,name,params={},observe=false){
+  const res=await fetch('http://127.0.0.1:'+p+'/command',{method:'POST',headers:{Authorization:'Bearer '+t},body:JSON.stringify({op,args:{name,params,observe}})});
   return res.json();
  }
  await tab.getByText('Connected to '+scope,{exact:false}).waitFor({timeout:16000});
@@ -91,14 +91,20 @@ try {
  const before=await inspect();
  assert.equal(before.controls[0].region,'main');
  const start=performance.now();
- await call('tool','click_element',{refId:before.controls[0].refId});
- const menu=await inspect();
+ const click=await call('tool','click_element',{refId:before.controls[0].refId},true);
+ const menu=JSON.parse(click.value.find(part=>part.text?.startsWith('{')).text);
  assert.equal(menu.controls[0].label,'Invite profile owner to connect');
  assert.deepEqual(await fixturePage.evaluate(()=>window.hit),[0,0]);
  assert.equal(await fixturePage.locator('[role=menu]').count(),1);
  console.log('PASS single targeted click and compact menu read in',Math.round(performance.now()-start),'ms');
  await call('tool','scroll_page',{direction:'down',amount:400});
  assert.ok(await fixturePage.evaluate(()=>scrollY>300));
+ const small=await call('preview','',{height:480});
+ const dimensions=await tab.evaluate(async src=>{
+   const img=new Image();img.src=src;await img.decode();return [img.naturalWidth,img.naturalHeight];
+ },small.value.frame);
+ assert.ok(dimensions[0]>0 && dimensions[1]>0 && dimensions[1]<=480 && dimensions[0]<=1280);
+ console.log('PASS compact preview',dimensions);
  if(process.env.OPENBUA_TEST_CLI){
    const output=execFileSync(process.execPath,[process.env.OPENBUA_TEST_CLI,'list_browser_tabs'],{encoding:'utf8'});
    assert.match(output,/Open tabs \(1 total\)/);
