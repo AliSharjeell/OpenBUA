@@ -74,6 +74,31 @@ try {
  assert.match(review.value.frames[0].image,/^data:image\/jpeg/);
  assert.match(saved,/Save draft/);
  assert.doesNotMatch(saved,/private-demo/);
+ await fixturePage.evaluate(()=>{
+   document.body.innerHTML='<nav><button>More</button></nav><main style="margin:80px"><button>More</button></main>'+'<button>Other</button>'.repeat(120)+'<div style="height:2000px"></div>';
+   document.querySelector('main button').onclick=()=>{
+     const pointer=document.querySelector('.openbua-pointer-wrap');
+     const rect=document.querySelector('main button').getBoundingClientRect();
+     const pos=new DOMMatrix(getComputedStyle(pointer).transform);
+     window.hit=[Math.round(rect.x+rect.width/2)-pos.m41, Math.round(rect.y+rect.height/2)-pos.m42];
+     document.body.insertAdjacentHTML('beforeend','<div role="menu" style="position:fixed;top:30px"><button role="menuitem" aria-label="Invite profile owner to connect">Connect</button></div>');
+   };
+ });
+ const inspect=async()=>{
+   const response=await call('tool','inspect_page_controls',{compact:true,limit:4});
+   return JSON.parse(response.value.find(part=>part.text?.startsWith('{')).text);
+ };
+ const before=await inspect();
+ assert.equal(before.controls[0].region,'main');
+ const start=performance.now();
+ await call('tool','click_element',{refId:before.controls[0].refId});
+ const menu=await inspect();
+ assert.equal(menu.controls[0].label,'Invite profile owner to connect');
+ assert.deepEqual(await fixturePage.evaluate(()=>window.hit),[0,0]);
+ assert.equal(await fixturePage.locator('[role=menu]').count(),1);
+ console.log('PASS single targeted click and compact menu read in',Math.round(performance.now()-start),'ms');
+ await call('tool','scroll_page',{direction:'down',amount:400});
+ assert.ok(await fixturePage.evaluate(()=>scrollY>300));
  if(process.env.OPENBUA_TEST_CLI){
    const output=execFileSync(process.execPath,[process.env.OPENBUA_TEST_CLI,'list_browser_tabs'],{encoding:'utf8'});
    assert.match(output,/Open tabs \(1 total\)/);
