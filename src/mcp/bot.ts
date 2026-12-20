@@ -11,7 +11,7 @@ const config=(await chrome.storage.session.get(key))[key] as {port:number;token:
 if(config) await chrome.storage.session.set({[key]:{...config,tabId:tab.id}});
 const state=document.getElementById('state')!, output=document.getElementById('output')!;
 const runtime=new McpRuntime(), client=crypto.randomUUID();
-const allowed=new Set(['inspect_page_controls','get_active_tab_form','fill_form_fields','click_element','scroll_page','scroll_down','scroll_up','list_browser_tabs','switch_browser_tab','navigate_browser_tab','get_page_content','read_youtube_videos','press_key_combination','open_new_tab','close_tab','click_at_position','type_text']);
+const allowed=new Set(['inspect_page_controls','get_active_tab_form','fill_form_fields','click_element','run_steps','scroll_page','scroll_down','scroll_up','list_browser_tabs','switch_browser_tab','navigate_browser_tab','get_page_content','read_youtube_videos','press_key_combination','open_new_tab','close_tab','click_at_position','type_text']);
 let connected=true;
 async function request(path:string,body?:unknown){
   if(!config || !Number.isInteger(config.port)) throw new Error('Pair this window from Settings');
@@ -64,7 +64,7 @@ async function execute(op:string,args:{name?:string;params?:Record<string,unknow
   const content=redact(result.content??result);
   // Keep the action result even when the next document is still loading.
   if(args.observe===true && Array.isArray(content) &&
-    ['click_element','fill_form_fields','scroll_page','navigate_browser_tab'].includes(args.name)){
+    ['click_element','fill_form_fields','run_steps','scroll_page','navigate_browser_tab'].includes(args.name)){
     try {
       const state=await runtime.command('tool',{name:'inspect_page_controls',params:{compact:true,limit:20}});
       if(Array.isArray(state.content))return [...content,...redact(state.content)];
@@ -98,6 +98,6 @@ while(connected){
   } catch(e){
     state.textContent=String(e);
     if(++failures>=4){await stop();break;}
-    await new Promise(r=>setTimeout(r,1500));
+    await new Promise(r=>setTimeout(r,300));
   }
 }
