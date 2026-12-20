@@ -177,6 +177,7 @@ export const verifyApplicationStatusTool: AgentTool<any> = {
 };
 
 const InspectPageControlsSchema = Type.Object({
+  compact: Type.Optional(Type.Boolean({ description: 'Return short action labels, regions and refs without form values or geometry. Use optionQuery to find matching controls across the page.' })),
   selector: Type.Optional(Type.String({ description: 'Scope to a known container or exact control selector. Omit for the full page including open shadow roots.' })),
   offset: Type.Optional(Type.Integer({ minimum: 0, description: 'Use the previous result nextOffset to retrieve the next page of controls.' })),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
@@ -193,7 +194,7 @@ export const inspectPageControlsTool: AgentTool<typeof InspectPageControlsSchema
     const tab = await getActiveTab();
     if (!tab?.id || typeof chrome === 'undefined' || !chrome.scripting) return { content: [{ type: 'text', text: 'No browser tab is available for control inspection.' }], details: { success: false } };
     try {
-      void animateActiveTabCursor({ kind: 'inspect', label: 'Inspect Controls' });
+      if (!params.compact) void animateActiveTabCursor({ kind: 'inspect', label: 'Inspect Controls' });
       const inventory = await inspectPageControls(tab.id, params);
       if (!inventory) throw new Error('Page returned no inventory');
       // Keep the model's observation compact while retaining explicit choice
@@ -202,7 +203,7 @@ export const inspectPageControlsTool: AgentTool<typeof InspectPageControlsSchema
         if (value === null && !['nextOffset', 'nextOptionOffset'].includes(key)) return undefined;
         if (value === false && ['disabled', 'readonly', 'required', 'invalid', 'valueTruncated'].includes(key)) return undefined;
         if (value === '' && key !== 'value') return undefined;
-        if (Array.isArray(value) && value.length === 0) return undefined;
+        if (Array.isArray(value) && value.length === 0 && key !== 'controls' && key !== 'visibleTextMatches') return undefined;
         if (key === 'optionTotal' && value === 0) return undefined;
         return value;
       });

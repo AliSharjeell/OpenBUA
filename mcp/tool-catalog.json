@@ -13,6 +13,10 @@
     "inputSchema": {
       "type": "object",
       "properties": {
+        "compact": {
+          "description": "Return short action labels, regions and refs without form values or geometry. Use optionQuery to find matching controls across the page.",
+          "type": "boolean"
+        },
         "selector": {
           "description": "Scope to a known container or exact control selector. Omit for the full page including open shadow roots.",
           "type": "string"

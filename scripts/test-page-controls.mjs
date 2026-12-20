@@ -91,6 +91,10 @@ try {
       '<div role="menu" style="position:fixed;top:80px;left:40px"><button role="menuitem" aria-label="Invite profile owner to connect">Connect</button></div>';
     window.scrollTo(0,0);
   });
+  const brief = await inspect({ compact: true, limit: 4, optionQuery: 'connect' });
+  assert.equal(brief.visibleTextMatches[0].popup.role, 'menu');
+  assert.equal(brief.controls[0].label, 'Invite profile owner to connect');
+  assert.ok(!JSON.stringify(brief).includes('"value"'));
   const menu = await inspect({ limit: 1 });
   assert.equal(menu.controls[0].label, 'Invite profile owner to connect');
   const matches = await inspect({ optionQuery: 'Connect', limit: 1 });

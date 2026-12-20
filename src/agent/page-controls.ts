@@ -1,5 +1,5 @@
 // Serialized into the page; keep helpers inside this function.
-export async function inPageControls(options: { selector?: string; offset?: number; limit?: number; optionOffset?: number; optionQuery?: string } = {}) {
+export async function inPageControls(options: { selector?: string; offset?: number; limit?: number; optionOffset?: number; optionQuery?: string; compact?: boolean } = {}) {
   /** Self-contained: serialized alongside DOM observers into the page. */
   function nearbyChoiceQuestion(node: HTMLElement): string {
     const choiceSelector = 'input[type="radio"],input[type="checkbox"],[role="radio"],[role="checkbox"],button[aria-pressed],[role="button"][aria-pressed]';
@@ -36,16 +36,28 @@ export async function inPageControls(options: { selector?: string; offset?: numb
     for (let cursor: HTMLElement | null = node; cursor; cursor = parent(cursor)) result.push(cursor);
     return result;
   };
-  const visible = (node: HTMLElement) => node.getClientRects().length > 0 && !ancestors(node).some(item => {
-    const style = getComputedStyle(item);
-    return item.hidden || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0';
-  });
+  // Cache shared ancestors for one synchronous read, never across a render.
+  let visibility = new WeakMap<HTMLElement, boolean>();
+  const shown = (node: HTMLElement): boolean => {
+    const previous = visibility.get(node);
+    if (previous !== undefined) return previous;
+    const style = getComputedStyle(node);
+    const outer = parent(node);
+    const result = !node.hidden && style.display !== 'none' && style.visibility !== 'hidden' &&
+      style.opacity !== '0' && (!outer || shown(outer));
+    visibility.set(node, result);
+    return result;
+  };
+  const visible = (node: HTMLElement) => node.getClientRects().length > 0 && shown(node);
   // Some portals mark a trigger expanded before rendering its option portal.
   // Observe that pending render briefly instead of telling a small model there
   // are no options and encouraging it to toggle the same menu closed again.
-  if (options.optionQuery && all('[aria-expanded="true"]').some(visible) && !all('[role="option"],[role="menuitem"],[role="gridcell"]').some(visible)) {
+  if (!options.compact && options.optionQuery && all('[aria-expanded="true"]').some(visible) && !all('[role="option"],[role="menuitem"],[role="gridcell"]').some(visible)) {
     const deadline=Date.now()+650;
-    while(Date.now()<deadline && all('[aria-expanded="true"]').some(visible) && !all('[role="option"],[role="menuitem"],[role="gridcell"]').some(visible)) await new Promise(resolve=>setTimeout(resolve,50));
+    while(Date.now()<deadline && all('[aria-expanded="true"]').some(visible) && !all('[role="option"],[role="menuitem"],[role="gridcell"]').some(visible)) {
+      await new Promise(resolve=>setTimeout(resolve,50));
+      visibility = new WeakMap();
+    }
   }
   const text = (value: string | null | undefined, max = 180) => (value || '').replace(/\s+/g, ' ').trim().slice(0, max);
   let scope: HTMLElement | null = null;
@@ -120,7 +132,7 @@ export async function inPageControls(options: { selector?: string; offset?: numb
   const optionOffset = Math.max(0, options.optionOffset || 0);
   // Assign refs to the full inventory before pagination, so page two targets
   // remain stable when the agent narrows inspection or acts on page one.
-  for (const node of nodes) ref(target(node));
+  if (!options.compact) for (const node of nodes) ref(target(node));
   const describeControl = (node:HTMLElement) => {
     const input = node as HTMLInputElement;
     const chain = ancestors(node);
@@ -128,6 +140,19 @@ export async function inPageControls(options: { selector?: string; offset?: numb
     const bounds = actionTarget.getBoundingClientRect();
     const role = node.getAttribute('role') || (node.isContentEditable ? 'textbox' : node.tagName.toLowerCase());
     const type = node instanceof HTMLInputElement ? node.type : node.getAttribute('type') || '';
+    if (options.compact) {
+      const popup = chain.find(item => item.matches(popupSelector));
+      const region = chain.find(item => item.matches(landmark));
+      return {
+        refId: ref(actionTarget), role, type, label: name(node),
+        region: region?.getAttribute('role') || region?.localName,
+        popup: popup ? { role: popup.getAttribute('role') || popup.localName } : undefined,
+        inViewport: bounds.bottom > 0 && bounds.right > 0 && bounds.top < innerHeight && bounds.left < innerWidth,
+        expanded: node.getAttribute('aria-expanded'), selected: node.getAttribute('aria-selected'),
+        checked: 'checked' in node ? input.checked : node.getAttribute('aria-checked'),
+        disabled: chain.some(item => item.matches(':disabled,[inert],[aria-disabled="true"]')),
+      };
+    }
     let displayed='';const committed=node.getAttribute('data-openbua-selected-label');
     if(committed && !input.value){let root=node.parentElement;for(let depth=0;root && depth<4;depth++,root=root.parentElement){if(root.querySelectorAll('input:not([type="hidden"]),textarea,select').length>1)break;if(Array.from(root.querySelectorAll<HTMLElement>('span,div,[data-value]')).some(item=>!item.contains(node) && !item.closest('[role="option"],[role="listbox"],[data-placeholder],[class*="placeholder" i]') && visible(item) && (item.innerText || item.textContent || '').trim()===committed)){displayed=committed;break;}}}
     const rawValue = type === 'password' ? '[redacted]' : 'value' in node ? String(input.value || displayed) : node.isContentEditable || role === 'textbox' ? node.innerText : '';
@@ -210,6 +235,8 @@ export async function inPageControls(options: { selector?: string; offset?: numb
     (node.hasAttribute('aria-label') && text(node.innerText).toLocaleLowerCase().includes(textQuery))
   ).slice(0,30).map(describeControl) : undefined;
   document.documentElement.setAttribute('data-autoform-counter', String(counter));
+  if (options.compact) return { url: location.href, title: document.title, controls, visibleTextMatches,
+    total: nodes.length, offset, nextOffset: offset + controls.length < nodes.length ? offset + controls.length : null };
   const frames = all('iframe,frame').filter(inScope).filter(visible).map(node => {
     const src = node.getAttribute('src') || '';
     let applicationUrl: string | undefined;
