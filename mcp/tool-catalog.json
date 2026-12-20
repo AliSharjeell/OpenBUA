@@ -460,6 +460,18 @@
                   {
                     "const": "key",
                     "type": "string"
+                  },
+                  {
+                    "const": "new_tab",
+                    "type": "string"
+                  },
+                  {
+                    "const": "switch_tab",
+                    "type": "string"
+                  },
+                  {
+                    "const": "close_tab",
+                    "type": "string"
                   }
                 ]
               },
@@ -474,6 +486,12 @@
               },
               "value": {
                 "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "tabId": {
+                "type": "number"
               },
               "pressEnter": {
                 "type": "boolean"
@@ -1012,15 +1030,16 @@
   },
   {
     "name": "open_new_tab",
-    "description": "Opens a new browser tab with the specified URL and automatically focuses and switches to it as the active tab. Use this when you want to open a destination in a fresh tab or look up information without replacing the current tab. The new tab is ALREADY active and focused upon creation, so you do NOT need to call switch_browser_tab.",
+    "description": "Opens a new browser tab from a URL or an existing link refId (af_...) and automatically switches to it while preserving the current tab (search results, history, or in-progress form). Use close_tab when done to return to the original tab.",
     "inputSchema": {
       "type": "object",
-      "required": [
-        "url"
-      ],
       "properties": {
         "url": {
-          "description": "The URL to open in the new tab",
+          "description": "The HTTP/HTTPS URL to open in the new tab",
+          "type": "string"
+        },
+        "refId": {
+          "description": "Optional OpenBUA refId (e.g. af_12) of a link on the current page to open in a new tab without overwriting the current tab",
           "type": "string"
         }
       }
@@ -1028,15 +1047,12 @@
   },
   {
     "name": "close_tab",
-    "description": "Closes a browser tab by its ID. Use this to clean up tabs you opened with open_new_tab after you are done reading information from them.",
+    "description": "Closes a browser tab (defaults to the current active web tab if tabId is omitted) and focuses the previous web tab so you can resume your list, search history, or form.",
     "inputSchema": {
       "type": "object",
-      "required": [
-        "tabId"
-      ],
       "properties": {
         "tabId": {
-          "description": "The ID of the tab to close (get tab IDs from list_browser_tabs or open_new_tab)",
+          "description": "Optional ID of the tab to close (from list_browser_tabs or open_new_tab). Omit to close the current active web tab and return to the previous tab.",
           "type": "number"
         }
       }

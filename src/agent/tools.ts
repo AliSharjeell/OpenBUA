@@ -30,6 +30,7 @@ import {
   switchTab,
   createNewTab,
   closeBrowserTab,
+  resolveElementHref,
   navigateActiveTab,
   captureTabScreenshot,
   pressKeyCombination,
@@ -391,11 +392,16 @@ const RunStepsSchema = Type.Object({
         Type.Literal('wait_for'),
         Type.Literal('scroll'),
         Type.Literal('key'),
+        Type.Literal('new_tab'),
+        Type.Literal('switch_tab'),
+        Type.Literal('close_tab'),
       ]),
       refId: Type.Optional(Type.String()),
       selector: Type.Optional(Type.String()),
       text: Type.Optional(Type.String()),
       value: Type.Optional(Type.String()),
+      url: Type.Optional(Type.String()),
+      tabId: Type.Optional(Type.Number()),
       pressEnter: Type.Optional(Type.Boolean()),
       direction: Type.Optional(
         Type.Union([
@@ -1213,28 +1219,65 @@ export const quickUrlCheckTool: AgentTool<typeof QuickUrlCheckSchema> = {
 
 // 15. Open New Browser Tab
 const OpenNewTabSchema = Type.Object({
-  url: Type.String({ description: 'The URL to open in the new tab' }),
+  url: Type.Optional(Type.String({ description: 'The HTTP/HTTPS URL to open in the new tab' })),
+  refId: Type.Optional(
+    Type.String({
+      description:
+        'Optional OpenBUA refId (e.g. af_12) of a link on the current page to open in a new tab without overwriting the current tab',
+    }),
+  ),
 });
 
 export const openNewTabTool: AgentTool<typeof OpenNewTabSchema> = {
   name: 'open_new_tab',
   label: 'Open New Tab',
-  description: 'Opens a new browser tab with the specified URL and automatically focuses and switches to it as the active tab. Use this when you want to open a destination in a fresh tab or look up information without replacing the current tab. The new tab is ALREADY active and focused upon creation, so you do NOT need to call switch_browser_tab.',
+  description:
+    'Opens a new browser tab from a URL or an existing link refId (af_...) and automatically switches to it while preserving the current tab (search results, history, or in-progress form). Use close_tab when done to return to the original tab.',
   parameters: OpenNewTabSchema,
   execute: async (_toolCallId, params): Promise<AgentToolResult> => {
     try {
-      const completed = completedRulesNavigation(params.url);
-      if (completed) return { content: [{ type: 'text', text: describeCommunityRules(completed) }],
-        details: { dispatched: false, navigationSkipped: true, lookupComplete: true, communityRules: completed } };
-      const tabId = await createNewTab(params.url);
+      let targetUrl = (params.url || '').trim();
+      if (!targetUrl && params.refId) {
+        const resolved = await resolveElementHref(params.refId);
+        if (!resolved) {
+          return {
+            content: [
+              {
+                type: 'text',
+                text: `Element ${params.refId} has no HTTP/HTTPS link href to open in a new tab.`,
+              },
+            ],
+            details: { success: false, refId: params.refId },
+          };
+        }
+        targetUrl = resolved;
+      }
+      if (!/^https?:\/\//i.test(targetUrl)) {
+        return {
+          content: [{ type: 'text', text: 'Provide an HTTP/HTTPS url or a link refId to open in a new tab.' }],
+          details: { success: false },
+        };
+      }
+      const completed = completedRulesNavigation(targetUrl);
+      if (completed)
+        return {
+          content: [{ type: 'text', text: describeCommunityRules(completed) }],
+          details: { dispatched: false, navigationSkipped: true, lookupComplete: true, communityRules: completed },
+        };
+      const tabId = await createNewTab(targetUrl);
       if (tabId) {
         return {
-          content: [{ type: 'text', text: `Opened new tab (ID: ${tabId}) with URL: ${params.url} and switched to it. It is now the active tab and ready for actions.` }],
-          details: { success: true, tabId, url: params.url },
+          content: [
+            {
+              type: 'text',
+              text: `Opened new tab (ID: ${tabId}) with URL: ${targetUrl} and switched to it. The previous tab is preserved; call close_tab to close this tab and return.`,
+            },
+          ],
+          details: { success: true, tabId, url: targetUrl },
         };
       }
       return {
-        content: [{ type: 'text', text: `Failed to open new tab for ${params.url}` }],
+        content: [{ type: 'text', text: `Failed to open new tab for ${targetUrl}` }],
         details: { success: false },
       };
     } catch (err: any) {
@@ -1248,20 +1291,36 @@ export const openNewTabTool: AgentTool<typeof OpenNewTabSchema> = {
 
 // 16. Close Browser Tab
 const CloseTabSchema = Type.Object({
-  tabId: Type.Number({ description: 'The ID of the tab to close (get tab IDs from list_browser_tabs or open_new_tab)' }),
+  tabId: Type.Optional(
+    Type.Number({
+      description:
+        'Optional ID of the tab to close (from list_browser_tabs or open_new_tab). Omit to close the current active web tab and return to the previous tab.',
+    }),
+  ),
 });
 
 export const closeTabTool: AgentTool<typeof CloseTabSchema> = {
   name: 'close_tab',
   label: 'Close Tab',
-  description: 'Closes a browser tab by its ID. Use this to clean up tabs you opened with open_new_tab after you are done reading information from them.',
+  description:
+    'Closes a browser tab (defaults to the current active web tab if tabId is omitted) and focuses the previous web tab so you can resume your list, search history, or form.',
   parameters: CloseTabSchema,
   execute: async (_toolCallId, params): Promise<AgentToolResult> => {
     try {
-      const success = await closeBrowserTab(params.tabId);
+      const res = await closeBrowserTab(params.tabId);
+      const backNote = res.activeTab
+        ? ` Now active: [Tab ${res.activeTab.id}] "${res.activeTab.title}" - ${res.activeTab.url}`
+        : '';
       return {
-        content: [{ type: 'text', text: success ? `Closed tab ${params.tabId} successfully.` : `Failed to close tab ${params.tabId}.` }],
-        details: { success, tabId: params.tabId },
+        content: [
+          {
+            type: 'text',
+            text: res.success
+              ? `Closed tab ${res.closedTabId ?? ''}.${backNote}`.trim()
+              : `Failed to close tab ${params.tabId ?? '(active)'}.`,
+          },
+        ],
+        details: res,
       };
     } catch (err: any) {
       return {
