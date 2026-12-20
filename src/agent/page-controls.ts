@@ -106,10 +106,21 @@ export async function inPageControls(options: { selector?: string; offset?: numb
   const semantic = all(query);
   const semanticSet = new Set(semantic);
   // React/Vue click handlers are not always represented by onclick attributes.
-  // Include compact pointer targets while avoiding duplicate container wrappers.
-  const pointerTargets = all('*').filter(node => !semanticSet.has(node) && getComputedStyle(node).cursor === 'pointer' &&
-    Boolean(text(node.innerText || node.getAttribute('aria-label'))) && (node.innerText || '').length < 240 && !node.querySelector(query) &&
-    !ancestors(node).slice(1).some(ancestor => semanticSet.has(ancestor)));
+  // Pre-filter cheaply (tag, child count, geometry, textContent) before calling getComputedStyle
+  // so 8,000-node SPAs like LinkedIn don't stall for >1s on style/layout thrashing.
+  const skipPointerTags = new Set([
+    'HTML', 'HEAD', 'BODY', 'SCRIPT', 'STYLE', 'NOSCRIPT', 'META', 'LINK', 'TITLE',
+    'BR', 'HR', 'IMG', 'PICTURE', 'SOURCE', 'SVG', 'PATH', 'G', 'RECT', 'CIRCLE',
+    'LINE', 'POLYGON', 'POLYLINE', 'ELLIPSE', 'DEFS', 'USE', 'CLIPPATH', 'MASK', 'SYMBOL',
+  ]);
+  const pointerTargets = all('*').filter(node => {
+    if (semanticSet.has(node) || skipPointerTags.has(node.tagName)) return false;
+    if (node.children.length > 6 || node.getClientRects().length === 0) return false;
+    const rawText = (node.textContent || node.getAttribute('aria-label') || '').trim();
+    if (!rawText || rawText.length >= 240) return false;
+    if (getComputedStyle(node).cursor !== 'pointer') return false;
+    return !node.querySelector(query) && !ancestors(node).slice(1).some(ancestor => semanticSet.has(ancestor));
+  });
   const inventory = [...new Set([...semantic, ...pointerTargets])].filter(node => visible(target(node)) || node instanceof HTMLInputElement && node.type === 'file');
   // Portals often come after hundreds of unrelated links in DOM order.
   const popupSelector = 'dialog[open],[role="dialog"],[aria-modal="true"],[role="menu"],[role="listbox"],[role="alertdialog"],r-post-flairs-modal';
