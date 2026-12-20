@@ -830,8 +830,21 @@
         "action"
       ],
       "properties": {
+        "query": {
+          "description": "Search original requests with recall or filter progress lines with read.",
+          "type": "string"
+        },
+        "messageId": {
+          "description": "Use recall with an exact returned message ID for verbatim text.",
+          "type": "string"
+        },
+        "offset": {
+          "minimum": 0,
+          "description": "Continue a long message at nextOffset.",
+          "type": "integer"
+        },
         "action": {
-          "description": "Action to perform: \"append\" to add newly discovered items/research/notes, \"read\" to review all collected data, \"write\" to overwrite, \"clear\" to reset.",
+          "description": "Use recall to recover original user text after compaction. Action to perform: \"append\" to add newly discovered items/research/notes, \"read\" to review all collected data, \"write\" to overwrite, \"clear\" to reset.",
           "anyOf": [
             {
               "const": "append",
@@ -847,6 +860,10 @@
             },
             {
               "const": "clear",
+              "type": "string"
+            },
+            {
+              "const": "recall",
               "type": "string"
             }
           ]

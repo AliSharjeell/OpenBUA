@@ -55,6 +55,7 @@ import {
 } from './social-platforms';
 import {
   getActiveContextMemories,
+  recallRequests,
   getActiveSessionIdState,
   getScratchpad,
   saveScratchpad,
@@ -953,12 +954,16 @@ export const joinXCommunityTool: AgentTool<typeof JoinXCommunitySchema> = {
 
 // 11. Scratchpad / Research Notepad
 const ScratchpadSchema = Type.Object({
+  query: Type.Optional(Type.String({description:'Search original requests with recall or filter progress lines with read.'})),
+  messageId: Type.Optional(Type.String({description:'Use recall with an exact returned message ID for verbatim text.'})),
+  offset: Type.Optional(Type.Integer({minimum:0,description:'Continue a long message at nextOffset.'})),
   action: Type.Union([
     Type.Literal('append'),
     Type.Literal('read'),
     Type.Literal('write'),
     Type.Literal('clear'),
-  ], { description: 'Action to perform: "append" to add newly discovered items/research/notes, "read" to review all collected data, "write" to overwrite, "clear" to reset.' }),
+    Type.Literal('recall'),
+  ], { description: 'Use recall to recover original user text after compaction. Action to perform: "append" to add newly discovered items/research/notes, "read" to review all collected data, "write" to overwrite, "clear" to reset.' }),
   content: Type.Optional(Type.String({ description: 'Text to append or write to the scratchpad (required for "append" and "write")' })),
 });
 
@@ -971,6 +976,10 @@ export function createScratchpadTool(sessionId?: string): AgentTool<typeof Scrat
     execute: async (_toolCallId, params): Promise<AgentToolResult> => {
       try {
         const action = params.action;
+        if (action === 'recall') {
+          const history = await recallRequests(sessionId || getActiveSessionIdState(), params.query, params.messageId, params.offset);
+          return {content:[{type:'text',text:'Historical requests only. Check the current task and newer corrections. '+JSON.stringify(history)}], details:history};
+        }
         if (action === 'append') {
           const textToAppend = params.content || '';
           if (!textToAppend.trim()) {
@@ -986,10 +995,12 @@ export function createScratchpadTool(sessionId?: string): AgentTool<typeof Scrat
             details: { success: true, action: 'append', totalChars: updated.length, lineCount },
           };
         } else if (action === 'read') {
-          const current = await getScratchpad(sessionId);
+          const saved = await getScratchpad(sessionId);
+          const query = params.query?.toLowerCase();
+          const current = query ? saved.split('\n').filter(line => line.toLowerCase().includes(query)).join('\n') : saved;
           const lineCount = current.split('\n').filter(Boolean).length;
           return {
-            content: [{ type: 'text', text: current ? `Current Scratchpad Content (${lineCount} items / ${current.length} chars):\n\n${current}` : 'Scratchpad is currently empty.' }],
+            content: [{ type: 'text', text: current ? `Current Scratchpad Content (${lineCount} items / ${current.length} chars):\n\n${current}` : query ? 'No matching scratchpad lines.' : 'Scratchpad is currently empty.' }],
             details: { success: true, action: 'read', content: current, lineCount },
           };
         } else if (action === 'write') {
