@@ -1067,7 +1067,7 @@ async function fillFormFields(
   return { successCount, totalRequested: assignments.length, verifiedCount: verifications.filter(item => item.verified).length, errors, verifications };
 }
 
-function clickElement(refId?: string, selector?: string, text?: string): { success: boolean; message: string } {
+async function clickElement(refId?: string, selector?: string, text?: string): Promise<{ success: boolean; message: string }> {
   const dom = createDomQuery();
   let target: HTMLElement | null = null;
 
@@ -1176,12 +1176,15 @@ function clickElement(refId?: string, selector?: string, text?: string): { succe
 
   const primaryTarget = container || target;
   try {
-    primaryTarget.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    primaryTarget.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'nearest' });
   } catch {}
 
   // Visual highlight & connected cursor click animation on the full interactive container
   const label = (primaryTarget.textContent || primaryTarget.getAttribute('aria-label') || primaryTarget.getAttribute('data-tooltip') || target.getAttribute('title') || '').trim().slice(0, 40);
-  flashHighlight(primaryTarget, 'click', label ? `Click "${label.slice(0, 18)}"` : 'Click');
+  await agentCursor.animateClick(leafTarget, { label: 'Click', highlight: false }).catch(() => {});
+  if (!primaryTarget.isConnected || !leafTarget.isConnected || primaryTarget.closest(':disabled,[inert],[aria-disabled="true"]')) {
+    return { success: false, message: 'Target changed or disabled. Inspect again.' };
+  }
 
   // Dispatch full interactive event sequence starting at the leaf element, bubbling through container
   simulateInteractiveClick(leafTarget, container);
@@ -2753,8 +2756,8 @@ if (!(window as any).__OPENBUA_CONTENT_SCRIPT_INITIALIZED__) {
       }
 
       case 'CLICK_ELEMENT': {
-        const result = clickElement(request.refId, request.selector, request.text);
-        sendResponse(result);
+        clickElement(request.refId, request.selector, request.text).then(sendResponse,
+          error => sendResponse({ success: false, message: String(error) }));
         break;
       }
 

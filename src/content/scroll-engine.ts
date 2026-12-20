@@ -379,7 +379,7 @@ function setContainerScrollTop(container: HTMLElement | Window, top: number) {
   const clamped = Math.max(0, Math.round(top));
   if (container === window) {
     try {
-      window.scrollTo({ top: clamped, behavior: 'auto' as ScrollBehavior });
+      window.scrollTo({ top: clamped, behavior: 'instant' as ScrollBehavior });
     } catch {
       try {
         window.scrollTo(0, clamped);
@@ -418,9 +418,9 @@ export function animateContainerScrollTo(
   }
 
   const duration =
-    durationMs ?? Math.round(Math.min(380, Math.max(180, 150 + distance * 0.22)));
+    durationMs ?? Math.round(Math.min(220, Math.max(110, 90 + distance * 0.12)));
 
-  if (typeof requestAnimationFrame !== 'function' || duration <= 0) {
+  if (document.hidden || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || typeof requestAnimationFrame !== 'function' || duration <= 0) {
     setContainerScrollTop(container, clampedTarget);
     const afterTop = getScrollMetrics(container).scrollTop;
     return Promise.resolve({ beforeTop, afterTop, movedPx: Math.round(afterTop - beforeTop) });

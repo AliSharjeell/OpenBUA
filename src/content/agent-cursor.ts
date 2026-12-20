@@ -307,8 +307,8 @@ export class AgentCursorController {
       if (rect.width === 0 && rect.height === 0) return null;
       const vw = window.innerWidth || 1280;
       const vh = window.innerHeight || 720;
-      const rawX = rect.left + Math.min(rect.width / 2, Math.max(24, rect.width * 0.42));
-      const rawY = rect.top + Math.min(rect.height / 2, Math.max(16, rect.height * 0.48));
+      const rawX = rect.left + rect.width / 2;
+      const rawY = rect.top + rect.height / 2;
       return {
         x: Math.max(12, Math.min(vw - 12, Math.round(rawX))),
         y: Math.max(12, Math.min(vh - 12, Math.round(rawY))),
@@ -387,13 +387,10 @@ export class AgentCursorController {
     const dy = dest.y - startY;
     const distance = Math.hypot(dx, dy);
 
-    if (this.moveRafId !== null && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(this.moveRafId);
-      this.moveRafId = null;
-    }
+    // Superseded frames resolve their pending caller on the next tick.
     const token = ++this.moveToken;
 
-    if (distance < 3 || typeof requestAnimationFrame !== 'function') {
+    if (document.hidden || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || distance < 3 || typeof requestAnimationFrame !== 'function') {
       this.updateCoords(dest.x, dest.y);
       pointerWrap.style.transform = `translate3d(${dest.x}px, ${dest.y}px, 0)`;
       if (cursorImg) cursorImg.style.transform = 'scale(1) rotate(0deg)';
@@ -413,7 +410,7 @@ export class AgentCursorController {
 
     const duration =
       options.durationMs ??
-      Math.round(Math.min(420, Math.max(150, 130 + distance * 0.38)));
+      Math.round(Math.min(175, Math.max(72, 55 + distance * 0.14)));
 
     const tiltDeg = Math.max(-10, Math.min(10, dx / 45));
     const startTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -600,7 +597,10 @@ export class AgentCursorController {
       options.label ||
       (options.shiftKey ? 'Shift+Click' : clickCount > 1 ? `Double Click` : 'Click');
 
-    await this.moveTo(pt.x, pt.y, { trailColor: accent });
+    const move = this.moveTo(pt.x, pt.y, { trailColor: accent });
+    const token = this.moveToken;
+    await move;
+    if (token !== this.moveToken) return;
     this.pulsePress(0.82, 2);
     this.spawnRipple(pt.x, pt.y, accent, 28);
     this.showBadge(label, accent, 850);
@@ -645,8 +645,8 @@ export class AgentCursorController {
         const rect = options.container.getBoundingClientRect();
         if (rect.width > 20 && rect.height > 20) {
           containerRect = rect;
-          targetX = options.x ?? Math.round(rect.left + rect.width * 0.5);
-          targetY = options.y ?? Math.round(rect.top + rect.height * 0.5);
+          targetX = options.x ?? Math.round((Math.max(0, rect.left) + Math.min(vw, rect.left + rect.width)) / 2);
+          targetY = options.y ?? Math.round((Math.max(0, rect.top) + Math.min(vh, rect.top + rect.height)) / 2);
         }
       } catch {}
     }
@@ -654,7 +654,7 @@ export class AgentCursorController {
     const isUp = direction === 'up' || direction === 'top';
     const accent = isUp ? '#38bdf8' : '#6366f1';
 
-    await this.moveTo(targetX, targetY, { durationMs: 210, trailColor: accent });
+    await this.moveTo(targetX, targetY, { durationMs: 105, trailColor: accent });
 
     const fxLayer = this.getFxLayer();
     const cursorImg = this.getCursorImg();

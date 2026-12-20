@@ -149,6 +149,11 @@ export async function sendMessageToTab<T = any>(tabId: number, message: any, tim
         if (settled) return;
 
         if (chrome.runtime.lastError) {
+          if (message.action === 'CLICK_ELEMENT' && !/receiving end does not exist/i.test(chrome.runtime.lastError.message || '')) {
+            cleanup();
+            reject(new Error('Click response lost'));
+            return;
+          }
           // Tab might not have content script yet; try injecting once
           try {
             const injected = await ensureContentScriptInjected(tabId, 2000);
@@ -973,7 +978,7 @@ function inPageClickElement(refId?: string, selector?: string, text?: string): {
   const primary = container || target;
 
   try {
-    primary.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    primary.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'nearest' });
   } catch {}
 
   // Trigger connected cursor click animation (or fallback inset outline)
@@ -1937,14 +1942,14 @@ export async function clickActiveTabElement(options: {
       action: 'CLICK_ELEMENT',
       ...options,
     }, 2000);
-    if (response && response.success) {
-      return response;
-    }
+    if (response && typeof response.success === 'boolean') return response;
+    return { success: false, message: 'Click unconfirmed. Inspect before retrying.' };
   } catch (err) {
-    // Fall back to direct script
+    if (!/receiving end does not exist|extension APIs not available|sendMessage is not a function/i.test(String(err))) {
+      return { success: false, message: 'Click unconfirmed. Inspect before retrying.' };
+    }
   }
 
-  // 2. Direct executeScript fallback
   if (typeof chrome !== 'undefined' && chrome.scripting) {
     try {
       const results = await chrome.scripting.executeScript({
