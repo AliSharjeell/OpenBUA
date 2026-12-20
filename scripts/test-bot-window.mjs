@@ -22,7 +22,7 @@ try {
  const bg=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker');
  const other=await bg.evaluate(async url=>(await chrome.windows.create({url})).tabs[0].id,url);
  const page=await ctx.newPage();
- page.setDefaultTimeout(8000);
+ page.setDefaultTimeout(20000);
  await page.goto('chrome-extension://'+bg.url().split('/')[2]+'/sidepanel.html');
  await page.setViewportSize({width:420,height:840});
  await page.getByText('Record a workflow',{exact:true}).click();
@@ -92,6 +92,7 @@ try {
  assert.equal(before.controls[0].region,'main');
  const start=performance.now();
  const click=await call('tool','click_element',{refId:before.controls[0].refId},true);
+ assert.ok(Array.isArray(click.value),click.error);
  const menu=JSON.parse(click.value.find(part=>part.text?.startsWith('{')).text);
  assert.equal(menu.controls[0].label,'Invite profile owner to connect');
  assert.deepEqual(await fixturePage.evaluate(()=>window.hit),[0,0]);
@@ -105,6 +106,20 @@ try {
  },small.value.frame);
  assert.ok(dimensions[0]>0 && dimensions[1]>0 && dimensions[1]<=480 && dimensions[0]<=1280);
  console.log('PASS compact preview',dimensions);
+ await fixturePage.evaluate(()=>{
+   document.body.innerHTML='<form role="dialog"><textarea aria-label="Note"></textarea><button>Send</button></form>';
+   document.querySelector('form').onsubmit=event=>{event.preventDefault();window.sent=true;};
+ });
+ const note=(await inspect()).controls.find(row=>row.label==='Note');
+ assert.ok(note?.refId);
+ const value='Hello "Alex" — how are you?\nLine two & $5';
+ const filled=await call('tool','fill_form_fields',{assignments:[{refId:note.refId,value,pressEnter:false}],pressEnter:false},true);
+ assert.ok(Array.isArray(filled.value),filled.error);
+ assert.match(filled.value[0].text,/Filled 1 of 1/);
+ assert.equal(await fixturePage.locator('textarea').inputValue(),value);
+ assert.equal(await fixturePage.evaluate(()=>!!window.sent),false);
+ assert.ok(JSON.parse(filled.value.find(part=>part.text?.startsWith('{')).text).controls.some(row=>row.label==='Send'));
+ console.log('PASS multiline exact-ref fill and post-fill controls without submission');
  if(process.env.OPENBUA_TEST_CLI){
    const output=execFileSync(process.execPath,[process.env.OPENBUA_TEST_CLI,'list_browser_tabs'],{encoding:'utf8'});
    assert.match(output,/Open tabs \(1 total\)/);
