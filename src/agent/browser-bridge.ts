@@ -3572,36 +3572,135 @@ export async function switchTab(tabId: number): Promise<boolean> {
   });
 }
 
-export async function createNewTab(url: string): Promise<number | null> {
+export async function resolveElementHref(refId: string): Promise<string | null> {
+  const activeTab = await getActiveTab();
+  if (!activeTab?.id || typeof chrome === 'undefined' || !chrome.scripting) return null;
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId: activeTab.id },
+      args: [refId],
+      func: (ref: string) => {
+        const find = (root: ParentNode): HTMLElement | null => {
+          let el: HTMLElement | null = null;
+          try {
+            el = root.querySelector<HTMLElement>(`[data-autoform-ref="${CSS.escape(ref)}"]`);
+          } catch {}
+          if (el) return el;
+          for (const host of Array.from(root.querySelectorAll('*'))) {
+            if (host.shadowRoot) {
+              const found = find(host.shadowRoot);
+              if (found) return found;
+            }
+          }
+          return null;
+        };
+        const target = find(document);
+        if (!target) return null;
+        const anchor =
+          target.closest<HTMLAnchorElement>('a[href]') ||
+          target.querySelector<HTMLAnchorElement>('a[href]');
+        const rawHref = anchor?.href || target.getAttribute('data-href') || target.getAttribute('href') || '';
+        if (!rawHref) return null;
+        try {
+          const parsed = new URL(rawHref, location.href);
+          return /^https?:$/.test(parsed.protocol) ? parsed.href : null;
+        } catch {
+          return null;
+        }
+      },
+    });
+    return (results[0]?.result as string | null) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function waitForTabReady(tabId: number, timeoutMs = 4000): Promise<void> {
+  if (typeof chrome === 'undefined' || !chrome.tabs?.onUpdated) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+      resolve();
+    };
+    const onUpdated = (updatedId: number, info: { status?: string }) => {
+      if (updatedId === tabId && info.status === 'complete') finish();
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    chrome.tabs.get(tabId, (tab) => {
+      if (chrome.runtime.lastError || tab?.status === 'complete') finish();
+    });
+  });
+}
+
+export async function createNewTab(url: string, options?: { active?: boolean; waitUntilReady?: boolean }): Promise<number | null> {
   if (typeof chrome === 'undefined' || !chrome.tabs) {
     return null;
   }
   const activeTab = await getActiveTab();
-  const createProps: chrome.tabs.CreateProperties = { url, active: true };
-  if (getBrowserWindowId() !== undefined) createProps.windowId = getBrowserWindowId();
-  if (activeTab?.windowId) {
+  const active = options?.active !== false;
+  const createProps: chrome.tabs.CreateProperties = { url, active };
+  const boundWindowId = getBrowserWindowId();
+  if (boundWindowId !== undefined) {
+    createProps.windowId = boundWindowId;
+  } else if (activeTab?.windowId) {
     createProps.windowId = activeTab.windowId;
   }
-  return new Promise((resolve) => {
+  if (activeTab?.id && (!boundWindowId || activeTab.windowId === boundWindowId) && !isExtensionPage(activeTab)) {
+    createProps.openerTabId = activeTab.id;
+  }
+  const tabId = await new Promise<number | null>((resolve) => {
     chrome.tabs.create(createProps, (tab) => {
-      if (tab?.windowId && getBrowserWindowId() === undefined) {
+      if (tab?.windowId && boundWindowId === undefined) {
         chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
       }
       resolve(tab?.id || null);
     });
   });
+  if (tabId && active && options?.waitUntilReady !== false) {
+    await waitForTabReady(tabId, 4000);
+  }
+  return tabId;
 }
 
-export async function closeBrowserTab(tabId: number): Promise<boolean> {
-  await assertOwnedTab(tabId);
+export async function closeBrowserTab(
+  tabId?: number,
+): Promise<{ success: boolean; closedTabId: number | null; activeTab: TabInfo | null }> {
   if (typeof chrome === 'undefined' || !chrome.tabs) {
-    return true;
+    return { success: true, closedTabId: tabId ?? null, activeTab: null };
   }
-  return new Promise((resolve) => {
-    chrome.tabs.remove(tabId, () => {
+  let targetId = tabId;
+  if (targetId === undefined) {
+    const active = await getActiveTab();
+    if (!active?.id || isExtensionPage(active)) {
+      return { success: false, closedTabId: null, activeTab: null };
+    }
+    targetId = active.id;
+  }
+  await assertOwnedTab(targetId);
+  const removed = await new Promise<boolean>((resolve) => {
+    chrome.tabs.remove(targetId!, () => {
       resolve(!chrome.runtime.lastError);
     });
   });
+  if (!removed) {
+    return { success: false, closedTabId: targetId, activeTab: null };
+  }
+  // Ensure Chrome didn't land on the pinned chrome-extension bridge tab after closing.
+  const remaining = await listAllTabs();
+  let active = remaining.find((t) => t.active) || null;
+  if (!active && remaining.length > 0) {
+    const fallback = remaining[remaining.length - 1];
+    await switchTab(fallback.id);
+    active = { ...fallback, active: true };
+  }
+  return { success: true, closedTabId: targetId, activeTab: active };
 }
 
 export interface NavigationResult {
