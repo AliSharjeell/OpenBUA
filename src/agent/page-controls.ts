@@ -99,6 +99,21 @@ export async function inPageControls(options: { selector?: string; offset?: numb
     Boolean(text(node.innerText || node.getAttribute('aria-label'))) && (node.innerText || '').length < 240 && !node.querySelector(query) &&
     !ancestors(node).slice(1).some(ancestor => semanticSet.has(ancestor)));
   const inventory = [...new Set([...semantic, ...pointerTargets])].filter(node => visible(target(node)) || node instanceof HTMLInputElement && node.type === 'file');
+  // Portals often come after hundreds of unrelated links in DOM order.
+  const popupSelector = 'dialog[open],[role="dialog"],[aria-modal="true"],[role="menu"],[role="listbox"],[role="alertdialog"],r-post-flairs-modal';
+  const landmark = 'main,nav,aside,header,footer,[role="main"],[role="navigation"],[role="complementary"],[role="banner"]';
+  const priority = new Map<HTMLElement, number>();
+  for (const node of inventory) {
+    const chain = ancestors(node);
+    const rect = target(node).getBoundingClientRect();
+    const onScreen = rect.bottom > 0 && rect.right > 0 && rect.top < innerHeight && rect.left < innerWidth;
+    const inMenu = node.matches('[role^="menuitem"]') || chain.some(el => el.matches('[role="menu"]'));
+    const inPopup = node.matches('[role="option"],[role="gridcell"]') || chain.some(el => el.matches(popupSelector));
+    const section = chain.find(el => el.matches(landmark));
+    const rank = inMenu ? 0 : inPopup ? 1 : section?.matches('main,[role="main"]') ? 2 : section ? 4 : 3;
+    priority.set(node, (onScreen ? 0 : 5) + rank);
+  }
+  inventory.sort((a, b) => priority.get(a)! - priority.get(b)!);
   const nodes=inventory.filter(inScope);
   const offset = Math.max(0, options.offset || 0);
   const limit = Math.max(1, Math.min(100, options.limit || 80));
@@ -133,7 +148,8 @@ export async function inPageControls(options: { selector?: string; offset?: numb
     const customOptions=customList?Array.from(customList.querySelectorAll<HTMLElement>('[role="option"]')).filter(visible):[];
     const customMatches=customOptions.filter(option=>!optionQuery || name(option).toLocaleLowerCase().includes(optionQuery) || (option.getAttribute('data-value') || '').toLocaleLowerCase().includes(optionQuery));
     const choices = select?matchingOptions.slice(optionOffset, optionOffset + 100).map(option => ({ label: text(option.label), value: option.value, selected: option.selected, disabled: option.disabled || option.parentElement instanceof HTMLOptGroupElement && option.parentElement.disabled })):customMatches.slice(optionOffset,optionOffset+100).map(option=>({label:name(option),value:option.getAttribute('data-value') || option.getAttribute('value') || name(option),refId:ref(option),selector:`[data-autoform-ref="${ref(option)}"]`,selected:option.getAttribute('aria-selected')==='true',disabled:option.getAttribute('aria-disabled')==='true'}));
-    const popup = chain.find(item => item.matches('[role="dialog"],[aria-modal="true"],[role="menu"],[role="listbox"],r-post-flairs-modal'));
+    const popup = chain.find(item => item.matches(popupSelector));
+    const region = chain.find(item => item.matches(landmark));
     const group = chain.find(item => item.matches('fieldset,[role="radiogroup"],[role="group"],[data-question]'));
     const buttonQuestion = node.matches('button,[role="button"]') && /^(yes|no)$/i.test(name(node))
       ? chain.slice(1, 6).map(item => {
@@ -158,6 +174,7 @@ export async function inPageControls(options: { selector?: string; offset?: numb
     return {
       refId: ref(actionTarget), selector: `[data-autoform-ref="${ref(actionTarget)}"]`, label: name(node), role, type,
       group: groupLabel || undefined,
+      region: region?.getAttribute('role') || region?.localName,
       choiceContext: type === 'radio' || type === 'checkbox' || role === 'radio' || role === 'checkbox' ? {
         labelText: text(input.labels ? Array.from(input.labels).map(label => label.textContent || '').join(' ') : '', 600),
         ariaLabel: text(node.getAttribute('aria-label'), 1200),
@@ -181,14 +198,17 @@ export async function inPageControls(options: { selector?: string; offset?: numb
       hasPopup: node.getAttribute('aria-haspopup'), href: node instanceof HTMLAnchorElement ? node.href : '',
       accept: node.getAttribute('accept') || '', visible: visible(actionTarget),
       inViewport: bounds.bottom > 0 && bounds.right > 0 && bounds.top < innerHeight && bounds.left < innerWidth,
-      popup: popup ? { refId: ref(popup), label: name(popup), tag: popup.tagName.toLowerCase() } : null,
+      popup: popup ? { refId: ref(popup), label: name(popup), tag: popup.tagName.toLowerCase(), role: popup.getAttribute('role') || popup.localName } : null,
       options: choices, optionTotal: select?.options.length || customOptions.length, optionMatchTotal: select?matchingOptions.length:customMatches.length, optionQuery: options.optionQuery || undefined, optionOffset,
       nextOptionOffset: optionOffset + choices.length < (select?matchingOptions.length:customMatches.length) ? optionOffset + choices.length : null,
     };
   };
   const controls=nodes.slice(offset,offset+limit).map(describeControl);
   const textQuery=(options.optionQuery || '').trim().toLocaleLowerCase();
-  const visibleTextMatches=textQuery?inventory.filter(node=>name(node).toLocaleLowerCase().includes(textQuery)).sort((a,b)=>Number(b.matches('[role="option"],[role="menuitem"],[role="gridcell"]'))-Number(a.matches('[role="option"],[role="menuitem"],[role="gridcell"]'))).slice(0,30).map(describeControl):undefined;
+  const visibleTextMatches = textQuery ? inventory.filter(node =>
+    name(node).toLocaleLowerCase().includes(textQuery) ||
+    (node.hasAttribute('aria-label') && text(node.innerText).toLocaleLowerCase().includes(textQuery))
+  ).slice(0,30).map(describeControl) : undefined;
   document.documentElement.setAttribute('data-autoform-counter', String(counter));
   const frames = all('iframe,frame').filter(inScope).filter(visible).map(node => {
     const src = node.getAttribute('src') || '';

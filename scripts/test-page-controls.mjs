@@ -83,5 +83,22 @@ try {
   assert.equal(await page.evaluate(() => document.querySelector('#hidden-check').checked), true);
   const again = await inspect({ selector: find('Apply selection').selector });
   assert.equal(again.controls[0].refId, find('Apply selection').refId);
+  await page.evaluate(() => {
+    document.head.querySelectorAll('style,link[rel="stylesheet"]').forEach(node => node.remove());
+    document.body.style.cssText = 'display:block;margin:0';
+    document.body.innerHTML = '<nav><button>More</button></nav><main><button>More</button></main>' +
+      '<aside><button>Connect</button></aside>' + '<button>Other</button>'.repeat(120) +
+      '<div role="menu" style="position:fixed;top:80px;left:40px"><button role="menuitem" aria-label="Invite profile owner to connect">Connect</button></div>';
+    window.scrollTo(0,0);
+  });
+  const menu = await inspect({ limit: 1 });
+  assert.equal(menu.controls[0].label, 'Invite profile owner to connect');
+  const matches = await inspect({ optionQuery: 'Connect', limit: 1 });
+  assert.equal(matches.visibleTextMatches[0].refId, menu.controls[0].refId);
+  assert.equal(matches.visibleTextMatches[1].region, 'aside');
+  const buttons = await inspect({ optionQuery: 'More', limit: 1 });
+  assert.deepEqual(buttons.visibleTextMatches.map(item => item.region), ['main', 'nav']);
+  await page.evaluate(() => document.querySelector('[role=menu]').remove());
+  assert.equal((await inspect({ limit: 1 })).controls[0].region, 'main');
   console.log('PASS full paginated control inventory, dropdown option paging, live states, shadow targets, hidden checkbox/upload controls, password redaction and exact-ref activation');
 } finally { await browser.close(); }
