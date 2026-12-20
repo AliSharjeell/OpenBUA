@@ -511,13 +511,53 @@ export async function loadChatHistoryForTab(tabKey: string): Promise<ChatMessage
   return await getStorageItem<ChatMessage[]>(key, []);
 }
 
+const requestArchiveKey = (session: string) => 'openbua_requests_' + encodeURIComponent(session);
+type RequestRecord = Pick<ChatMessage, 'id' | 'content' | 'timestamp'>;
+function userRequests(messages: ChatMessage[]): RequestRecord[] {
+  return messages.filter(m => m.role === 'user' && m.content).map(({id,content,timestamp}) => ({id,content,timestamp}));
+}
+
+export async function recallRequests(session: string, query = '', id?: string, offset = 0) {
+  const [archive, chat] = await Promise.all([
+    getStorageItem<RequestRecord[]>(requestArchiveKey(session), []),
+    loadChatHistoryForTab(session),
+  ]);
+  const records = new Map([...archive, ...userRequests(chat)].map(m => [m.id, m]));
+  if (id) {
+    const message = records.get(id);
+    if (!message) return {error: 'Message not found in this session'};
+    const end = offset + 6000;
+    return {id, text: message.content.slice(offset,end), nextOffset: end < message.content.length ? end : null};
+  }
+  const term = query.toLowerCase();
+  const matches = Array.from(records.values()).reverse().filter(m => m.content.toLowerCase().includes(term));
+  return {total: matches.length, matches: matches.slice(0,8).map(m => {
+    const start = Math.max(0, m.content.toLowerCase().indexOf(term)-80);
+    return {id:m.id, timestamp:m.timestamp, length:m.content.length, excerpt:m.content.slice(start,start+320)};
+  })};
+}
+
 export async function saveChatHistoryForTab(tabKey: string, messages: ChatMessage[]): Promise<void> {
   const key = `${CHAT_HISTORY_PREFIX}${encodeURIComponent(tabKey)}`;
+  // Archive only requests crossing the chat window, never tool output or screenshots.
+  const dropped = userRequests(messages.slice(0,-100));
+  if (!messages.length) await setStorageItem(requestArchiveKey(tabKey), []);
+  if (dropped.length) {
+    const archiveKey = requestArchiveKey(tabKey);
+    const prior = await getStorageItem<RequestRecord[]>(archiveKey, []);
+    const merged = new Map(prior.map(m => [m.id,m]));
+    for (const request of dropped) merged.set(request.id,request);
+    const retained = Array.from(merged.values()).slice(-500);
+    if (retained.length !== prior.length || retained.some((m,i) => m.id !== prior[i].id || m.content !== prior[i].content)) {
+      await setStorageItem(archiveKey,retained);
+    }
+  }
   const trimmed = messages.slice(-100);
   await setStorageItem(key, trimmed);
 }
 
 export async function clearChatHistoryForTab(tabKey: string): Promise<void> {
+  await setStorageItem(requestArchiveKey(tabKey), []);
   const key = `${CHAT_HISTORY_PREFIX}${encodeURIComponent(tabKey)}`;
   await setStorageItem(key, []);
 }
