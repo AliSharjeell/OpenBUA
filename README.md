@@ -118,6 +118,12 @@ Because OpenBUA runs directly in your existing browser, it executes end-to-end a
 
 ---
 
+## Resume a long task
+
+Ask OpenBUA to check its scratchpad for progress and search the current session for your original instructions. For exact wording, the agent can use `scratchpad` with `action: "recall"` and a `query`, then retrieve a match by `messageId`. Long messages are returned in parts. Verify uncertain actions before repeating them.
+
+As messages leave the 100-message chat window, OpenBUA keeps up to 500 earlier user requests locally per session within a 512 Ki UTF-16 code unit text budget. This archive excludes assistant replies and tool output. Clearing the session history clears the request archive. Previously discarded messages cannot be restored.
+
 ## Multiple windows and parallel tasks
 
 Open a separate Chrome window and open OpenBUA there to give it a separate task. Each instance uses its own chat and browser window. Changing window focus does not redirect another instance's actions. Chats already open in another window cannot be selected or deleted until that window closes or switches chats.
