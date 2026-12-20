@@ -410,7 +410,7 @@ export class AgentCursorController {
 
     const duration =
       options.durationMs ??
-      Math.round(Math.min(175, Math.max(72, 55 + distance * 0.14)));
+      Math.round(Math.min(85, Math.max(36, 32 + distance * 0.06)));
 
     const tiltDeg = Math.max(-10, Math.min(10, dx / 45));
     const startTime = typeof performance !== 'undefined' ? performance.now() : Date.now();

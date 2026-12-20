@@ -907,8 +907,8 @@ async function fillFormFields(
     try {
       setNativeValue(target, item.value, item.fileData);
 
-      // Yield briefly to let rich-text frameworks (Lexical, React, ProseMirror, Slate) flush DOM reconciliations
-      await new Promise((resolve) => setTimeout(resolve, 60));
+      // Yield one frame to let rich-text frameworks (Lexical, React, ProseMirror, Slate) flush DOM reconciliations
+      await new Promise((resolve) => setTimeout(resolve, 16));
 
       // Verify the value in DOM after setting
       let actualValue = readElementValue(target);
@@ -1179,12 +1179,12 @@ async function clickElement(refId?: string, selector?: string, text?: string): P
     primaryTarget.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'nearest' });
   } catch {}
 
-  // Visual highlight & connected cursor click animation on the full interactive container
+  // Visual highlight & connected cursor click animation (non-blocking so background/occluded Chrome never stalls RAF before clicking)
   const label = (primaryTarget.textContent || primaryTarget.getAttribute('aria-label') || primaryTarget.getAttribute('data-tooltip') || target.getAttribute('title') || '').trim().slice(0, 40);
-  await agentCursor.animateClick(leafTarget, { label: 'Click', highlight: false }).catch(() => {});
   if (!primaryTarget.isConnected || !leafTarget.isConnected || primaryTarget.closest(':disabled,[inert],[aria-disabled="true"]')) {
     return { success: false, message: 'Target changed or disabled. Inspect again.' };
   }
+  void agentCursor.animateClick(leafTarget, { label: 'Click', highlight: false }).catch(() => {});
 
   // Dispatch full interactive event sequence starting at the leaf element, bubbling through container
   simulateInteractiveClick(leafTarget, container);
