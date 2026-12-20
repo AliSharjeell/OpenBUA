@@ -21,7 +21,7 @@ async function request(path:string,body?:unknown){
   if(!res.ok) throw new Error('Connection rejected ('+res.status+')');
   return res.json();
 }
-async function execute(op:string,args:{name?:string;params?:Record<string,unknown>}){
+async function execute(op:string,args:{name?:string;params?:Record<string,unknown>;observe?:boolean}){
   if(!config || (await chrome.tabs.get(tab!.id!)).windowId!==id) throw new Error('Window changed');
   const params=args.params??{};
   if(op==='catalog') return toolCatalog().filter(t=>allowed.has(t.name)).map(t=>({name:t.name,inputSchema:t.inputSchema}));
@@ -36,7 +36,20 @@ async function execute(op:string,args:{name?:string;params?:Record<string,unknow
   const [active]=await chrome.tabs.query({windowId:id,active:true});
   if(op==='preview'){
     if(!active?.id || !/^https?:/.test(active.url||'')) return {frame:null};
-    const frame=await chrome.tabs.captureVisibleTab(id,{format:'jpeg',quality:38});
+    const height=params.height;
+    const compact=height===480 || height===720;
+    let frame=await chrome.tabs.captureVisibleTab(id,{format:'jpeg',quality:compact?82:38});
+    if(compact){
+      const image=new Image();
+      image.src=frame;
+      await image.decode();
+      const canvas=document.createElement('canvas');
+      const scale=Math.min(1,height/image.naturalHeight,1280/image.naturalWidth);
+      canvas.width=Math.max(1,Math.floor(image.naturalWidth*scale));
+      canvas.height=Math.max(1,Math.floor(image.naturalHeight*scale));
+      canvas.getContext('2d')!.drawImage(image,0,0,canvas.width,canvas.height);
+      frame=canvas.toDataURL('image/jpeg',0.72);
+    }
     const [after]=await chrome.tabs.query({windowId:id,active:true});
     return {frame:after?.id===active.id && after.url===active.url?frame:null};
   }
@@ -48,7 +61,16 @@ async function execute(op:string,args:{name?:string;params?:Record<string,unknow
   }
   if(active?.url?.startsWith('chrome-extension:') && !['open_new_tab','list_browser_tabs','switch_browser_tab'].includes(args.name)) throw new Error('Activate a web tab first');
   const result=await runtime.command('tool',args);
-  return redact(result.content??result);
+  const content=redact(result.content??result);
+  // Keep the action result even when the next document is still loading.
+  if(args.observe===true && Array.isArray(content) &&
+    ['click_element','fill_form_fields','scroll_page','navigate_browser_tab'].includes(args.name)){
+    try {
+      const state=await runtime.command('tool',{name:'inspect_page_controls',params:{compact:true,limit:20}});
+      if(Array.isArray(state.content))return [...content,...redact(state.content)];
+    } catch { /* Older clients can request a separate read. */ }
+  }
+  return content;
 }
 async function stop(){
   connected=false;
