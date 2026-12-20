@@ -421,6 +421,104 @@
     }
   },
   {
+    "name": "run_steps",
+    "description": "Executes a predictable sequence of click, fill, wait_for, scroll, and key steps inside the active tab with instant 20ms DOM readiness polling and zero LLM roundtrip lag between steps. Ideal for modal workflows such as clicking Connect -> Add a note -> filling the textarea -> clicking Send in one call.",
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "steps"
+      ],
+      "properties": {
+        "steps": {
+          "minItems": 1,
+          "maxItems": 12,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "anyOf": [
+                  {
+                    "const": "click",
+                    "type": "string"
+                  },
+                  {
+                    "const": "fill",
+                    "type": "string"
+                  },
+                  {
+                    "const": "wait_for",
+                    "type": "string"
+                  },
+                  {
+                    "const": "scroll",
+                    "type": "string"
+                  },
+                  {
+                    "const": "key",
+                    "type": "string"
+                  }
+                ]
+              },
+              "refId": {
+                "type": "string"
+              },
+              "selector": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              },
+              "pressEnter": {
+                "type": "boolean"
+              },
+              "direction": {
+                "anyOf": [
+                  {
+                    "const": "up",
+                    "type": "string"
+                  },
+                  {
+                    "const": "down",
+                    "type": "string"
+                  },
+                  {
+                    "const": "top",
+                    "type": "string"
+                  },
+                  {
+                    "const": "bottom",
+                    "type": "string"
+                  },
+                  {
+                    "const": "element",
+                    "type": "string"
+                  }
+                ]
+              },
+              "key": {
+                "type": "string"
+              },
+              "waitForMs": {
+                "description": "Max ms to wait for element to appear/enable (polls every 20ms, returns immediately when ready; default 1500, max 5000).",
+                "type": "number"
+              }
+            }
+          }
+        },
+        "stopOnError": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  {
     "name": "verify_application_status",
     "description": "Read the current application step and visible success/error feedback. Use after submitting or when a job may be closed. A dispatched click does not prove submission.",
     "inputSchema": {

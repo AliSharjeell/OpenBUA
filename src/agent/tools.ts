@@ -1,4 +1,5 @@
 import { inspectApplicationStatus, describeApplicationStatus } from './application-status';
+import { runFastSteps, type FastStep } from './fast-sequence';
 import { prepareApplicationAction, finishApplicationAction, type ApplicationActionContext } from './application-action';
 import { inspectAutocomplete } from './autocomplete';
 import { inspectSelectionControls } from './selection-controls';
@@ -375,6 +376,77 @@ export const clickElementTool: AgentTool<typeof ClickElementSchema> = {
       return {
         content: [{ type: 'text', text: `Failed to click element: ${err?.message || err}` }],
         details: { error: String(err) },
+      };
+    }
+  },
+};
+
+// 3b. Compound Fast Step Sequence (instant multi-step execution without LLM roundtrip waits)
+const RunStepsSchema = Type.Object({
+  steps: Type.Array(
+    Type.Object({
+      op: Type.Union([
+        Type.Literal('click'),
+        Type.Literal('fill'),
+        Type.Literal('wait_for'),
+        Type.Literal('scroll'),
+        Type.Literal('key'),
+      ]),
+      refId: Type.Optional(Type.String()),
+      selector: Type.Optional(Type.String()),
+      text: Type.Optional(Type.String()),
+      value: Type.Optional(Type.String()),
+      pressEnter: Type.Optional(Type.Boolean()),
+      direction: Type.Optional(
+        Type.Union([
+          Type.Literal('up'),
+          Type.Literal('down'),
+          Type.Literal('top'),
+          Type.Literal('bottom'),
+          Type.Literal('element'),
+        ]),
+      ),
+      key: Type.Optional(Type.String()),
+      waitForMs: Type.Optional(
+        Type.Number({
+          description:
+            'Max ms to wait for element to appear/enable (polls every 20ms, returns immediately when ready; default 1500, max 5000).',
+        }),
+      ),
+    }),
+    { minItems: 1, maxItems: 12 },
+  ),
+  stopOnError: Type.Optional(Type.Boolean()),
+});
+
+export const runStepsTool: AgentTool<typeof RunStepsSchema> = {
+  name: 'run_steps',
+  label: 'Run Instant Step Sequence',
+  description:
+    'Executes a predictable sequence of click, fill, wait_for, scroll, and key steps inside the active tab with instant 20ms DOM readiness polling and zero LLM roundtrip lag between steps. Ideal for modal workflows such as clicking Connect -> Add a note -> filling the textarea -> clicking Send in one call.',
+  parameters: RunStepsSchema,
+  execute: async (_toolCallId, params): Promise<AgentToolResult> => {
+    try {
+      const result = await runFastSteps(
+        params.steps as readonly FastStep[],
+        params.stopOnError !== false,
+      );
+      const summary = result.steps
+        .map((s) => `[${s.index + 1}/${result.total} ${s.op}] ${s.ok ? 'OK' : 'FAIL'} (${s.elapsedMs}ms): ${s.message}`)
+        .join('\n');
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `Completed ${result.completed}/${result.total} steps in ${result.totalElapsedMs}ms.\n${summary}`,
+          },
+        ],
+        details: result,
+      };
+    } catch (err: any) {
+      return {
+        content: [{ type: 'text', text: `Failed to run steps: ${err?.message || err}` }],
+        details: { ok: false, error: String(err) },
       };
     }
   },
@@ -1722,6 +1794,7 @@ export function createAgentTools(sessionId?: string, docsPolicy?: DocsEditPolicy
     uploadFileToFormTool,
     postToSocialTool,
     clickElementTool,
+    runStepsTool,
     verifyApplicationStatusTool,
     scrollDownTool,
     scrollUpTool,
