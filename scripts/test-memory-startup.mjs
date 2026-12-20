@@ -144,6 +144,22 @@ try {
   await assert.rejects(storage.saveSettings(storage.DEFAULT_SETTINGS), /quota failure/);
   failMetadata = false;
   assert((await storage.migrateGlobalMemoryMedia([video]))[0].blobKey, 'migration can retry after failure');
+  const exact = 'Please use “Hello — Maya”\n' + 'x'.repeat(6200) + '✓';
+  const original = {role:'user',id:'m1',content:exact,timestamp:1};
+  const actions=Array.from({length:105},(_,i)=>({role:'assistant',id:'a'+i,content:'fake note',timestamp:2+i}));
+  await storage.saveChatHistoryForTab('one',[original,...actions]);
+  assert.equal((await storage.loadChatHistoryForTab('one')).length,100);
+  const reopened = await import(pathToFileURL(output).href+'?reopen');
+  const matches=await reopened.recallRequests('one','maya');
+  assert.equal(matches.matches[0].id,'m1');
+  const firstPage=await reopened.recallRequests('one','','m1');
+  const rest=await reopened.recallRequests('one','','m1',firstPage.nextOffset);
+  assert.equal(firstPage.text+rest.text,exact);
+  assert.equal((await reopened.recallRequests('one','fake note')).total,0);
+  assert.equal((await reopened.recallRequests('two','maya')).total,0);
+  await storage.clearChatHistoryForTab('one');
+  assert.equal((await reopened.recallRequests('one','maya')).total,0);
+  console.log('PASS exact request recovery after trimming, session isolation and clearing');
   console.log('PASS memory startup migration, repeat loads, preserved bytes, and failure recovery');
 } finally {
   globalThis.atob = nativeAtob;
