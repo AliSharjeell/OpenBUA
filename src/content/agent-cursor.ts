@@ -249,7 +249,15 @@ export class AgentCursorController {
   }
 
   public show() {
-    if (!this.ensureMounted() || !this.pointerWrap) return;
+    if (!this.ensureMounted() || !this.pointerWrap || !this.root) return;
+    // Re-append as last child of <html> so late-mounted modals/portals at z-index 2147483647 stay below the cursor.
+    const host = document.documentElement || document.body;
+    if (host && host.lastElementChild !== this.root) {
+      try {
+        host.appendChild(this.root);
+      } catch {}
+    }
+    this.root.style.zIndex = '2147483647';
     this.visible = true;
     this.pointerWrap.style.opacity = '1';
     if (this.idleTimer) clearTimeout(this.idleTimer);
