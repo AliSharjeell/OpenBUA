@@ -7,6 +7,7 @@
   "scripts": {
     "test:windows": "node scripts/test-window-tasks.mjs",
     "test:windows-extension": "node scripts/test-window-tasks-extension.mjs",
+    "install:private-browser": "node scripts/install-private-browser.mjs",
     "dev": "vite",
     "build": "node scripts/build-extension.js",
     "preview": "vite preview",
