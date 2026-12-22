@@ -417,7 +417,7 @@ const RunStepsSchema = Type.Object({
       waitForMs: Type.Optional(
         Type.Number({
           description:
-            'Max ms to wait for element to appear/enable (polls every 20ms, returns immediately when ready; default 1500, max 5000).',
+            'Max ms to wait for element to appear/enable (observes DOM changes, returns immediately when ready; default 1500, max 5000).',
         }),
       ),
     }),
@@ -430,7 +430,7 @@ export const runStepsTool: AgentTool<typeof RunStepsSchema> = {
   name: 'run_steps',
   label: 'Run Instant Step Sequence',
   description:
-    'Executes a predictable sequence of click, fill, wait_for, scroll, and key steps inside the active tab with instant 20ms DOM readiness polling and zero LLM roundtrip lag between steps. Ideal for modal workflows such as clicking Connect -> Add a note -> filling the textarea -> clicking Send in one call.',
+    'Executes a predictable sequence of click, fill, wait_for, scroll, and key steps inside the active tab with event-driven DOM readiness and zero LLM roundtrip lag between steps. Ideal for modal workflows such as clicking Connect -> Add a note -> filling the textarea -> clicking Send in one call.',
   parameters: RunStepsSchema,
   execute: async (_toolCallId, params): Promise<AgentToolResult> => {
     try {

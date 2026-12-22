@@ -42,8 +42,7 @@ export interface FastSequenceResult {
 }
 
 // Self-contained function serialized into the active tab via chrome.scripting.executeScript.
-// Polls at 20ms (never RAF, which Chrome throttles to 1fps in background windows) and resolves
-// the exact instant the target element is visible & enabled.
+// Observe DOM changes synchronously after the initial lookup. Timers cover CSS-only transitions.
 export async function inPageWaitTargetReady(options: {
   refId?: string;
   selector?: string;
@@ -131,7 +130,7 @@ export async function inPageWaitTargetReady(options: {
     return null;
   };
 
-  while (true) {
+  const probe = () => {
     const match = findNow();
     if (match) {
       const label = (
@@ -148,8 +147,26 @@ export async function inPageWaitTargetReady(options: {
     if (Date.now() >= deadline) {
       return { found: false, elapsedMs: Date.now() - started };
     }
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
+    return null;
+  };
+  const immediate = probe();
+  if (immediate) return immediate;
+  return new Promise((resolve) => {
+    const observer = new MutationObserver(check);
+    const fallback = window.setInterval(check, 150);
+    const timeout = window.setTimeout(check, Math.max(0, deadline - Date.now()));
+    function check() {
+      const result = probe();
+      if (!result) return;
+      observer.disconnect();
+      window.clearTimeout(timeout);
+      window.clearInterval(fallback);
+      resolve(result);
+    }
+    observer.observe(document, {
+      childList: true, subtree: true, characterData: true, attributes: true,
+    });
+  });
 }
 
 export async function waitForTargetReady(
@@ -202,14 +219,7 @@ export async function runFastSteps(
     try {
       if (step.op === 'wait_for') {
         if (!tabId) {
-          outcomes.push({
-            index: i,
-            op: step.op,
-            ok: true,
-            elapsedMs: 0,
-            message: 'Wait skipped (no tab)',
-          });
-          continue;
+          throw new Error('No active browser tab for wait_for');
         }
         const ready = await waitForTargetReady(tabId, {
           refId: step.refId,
