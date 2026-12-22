@@ -3639,9 +3639,69 @@ function waitForTabReady(tabId: number, timeoutMs = 4000): Promise<void> {
   });
 }
 
+const SINGLE_INSTANCE_HOSTS = new Set([
+  'web.whatsapp.com',
+  'messages.google.com',
+  'web.telegram.org',
+]);
+
+function getSingleInstanceHost(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`);
+    const host = parsed.hostname.toLowerCase();
+    return SINGLE_INSTANCE_HOSTS.has(host) ? host : null;
+  } catch {
+    return null;
+  }
+}
+
+async function reuseSingleInstanceTab(
+  targetUrl: string,
+  options?: { active?: boolean; waitUntilReady?: boolean },
+): Promise<number | null> {
+  const host = getSingleInstanceHost(targetUrl);
+  if (!host || typeof chrome === 'undefined' || !chrome.tabs) return null;
+  const allTabs = await listAllTabs();
+  const matches = allTabs.filter((tab) => getSingleInstanceHost(tab.url) === host);
+  if (matches.length === 0) return null;
+
+  const primary = matches.find((tab) => tab.active) ?? matches[0]!;
+  // Close extra duplicate tabs on the same single-instance host (prevents WhatsApp "open in another window").
+  for (const extra of matches) {
+    if (extra.id !== primary.id) {
+      await new Promise<void>((resolve) => {
+        chrome.tabs.remove(extra.id, () => resolve());
+      });
+    }
+  }
+
+  const active = options?.active !== false;
+  if (active) {
+    await switchTab(primary.id);
+  }
+  const normalize = (u: string) => u.replace(/\/+$/, '');
+  const sameRoot =
+    normalize(primary.url) === normalize(targetUrl) &&
+    !targetUrl.includes('?') &&
+    !targetUrl.includes('#');
+  if (!sameRoot && primary.url !== targetUrl) {
+    await new Promise<void>((resolve) => {
+      chrome.tabs.update(primary.id, { url: targetUrl, active }, () => resolve());
+    });
+    if (active && options?.waitUntilReady !== false) {
+      await waitForTabReady(primary.id, 4000);
+    }
+  }
+  return primary.id;
+}
+
 export async function createNewTab(url: string, options?: { active?: boolean; waitUntilReady?: boolean }): Promise<number | null> {
   if (typeof chrome === 'undefined' || !chrome.tabs) {
     return null;
+  }
+  const reusedId = await reuseSingleInstanceTab(url, options);
+  if (reusedId !== null) {
+    return reusedId;
   }
   const activeTab = await getActiveTab();
   const active = options?.active !== false;
@@ -3757,6 +3817,23 @@ export async function navigateActiveTab(url: string, timeoutMs = 8000): Promise<
   let targetUrl = url.trim();
   if (!/^https?:\/\//i.test(targetUrl)) {
     targetUrl = `https://${targetUrl}`;
+  }
+  const singleHost = getSingleInstanceHost(targetUrl);
+  if (singleHost) {
+    const allTabs = await listAllTabs();
+    const otherMatches = allTabs.filter(
+      (t) => t.id !== tabId && getSingleInstanceHost(t.url) === singleHost,
+    );
+    if (otherMatches.length > 0) {
+      const reusedId = await reuseSingleInstanceTab(targetUrl, { active: true, waitUntilReady: true });
+      if (reusedId !== null) {
+        return {
+          success: true,
+          url: targetUrl,
+          message: `Reused existing ${singleHost} tab (ID ${reusedId}) to prevent duplicate single-instance sessions.`,
+        };
+      }
+    }
   }
   void animateActiveTabCursor({ kind: 'navigate', label: 'Navigating' });
 
