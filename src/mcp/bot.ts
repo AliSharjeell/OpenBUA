@@ -7,8 +7,12 @@ const tab=await chrome.tabs.getCurrent();
 if(!tab?.id) throw new Error('Open inside Chrome');
 const id=tab.windowId, key='bridge:'+id;
 bindBrowserWindow(id);
-const config=(await chrome.storage.session.get(key))[key] as {port:number;token:string;scope:string}|undefined;
-if(config) await chrome.storage.session.set({[key]:{...config,tabId:tab.id}});
+// A managed headless profile owns this extension page. Its host drives it over
+// the browser's private automation pipe, without a personal-browser pairing.
+const embedded = location.hash === '#embedded';
+const config=embedded ? {port:0,token:'',scope:'embedded'} :
+  (await chrome.storage.session.get(key))[key] as {port:number;token:string;scope:string}|undefined;
+if(config && !embedded) await chrome.storage.session.set({[key]:{...config,tabId:tab.id}});
 const state=document.getElementById('state')!, output=document.getElementById('output')!;
 const runtime=new McpRuntime(), client=crypto.randomUUID();
 const allowed=new Set(['inspect_page_controls','get_active_tab_form','fill_form_fields','click_element','run_steps','scroll_page','scroll_down','scroll_up','list_browser_tabs','switch_browser_tab','navigate_browser_tab','get_page_content','read_youtube_videos','press_key_combination','open_new_tab','close_tab','click_at_position','type_text']);
@@ -81,8 +85,12 @@ async function stop(){
 }
 document.getElementById('stop')!.onclick=()=>void stop();
 if(!config) {state.textContent='Pair a new window in OpenBUA Settings > MCP.';connected=false;}
+if(embedded){
+  Object.defineProperty(globalThis,'openBuaCommand',{value:execute});
+  state.textContent='Connected to BUABot';
+}
 let failures=0;
-while(connected){
+while(connected && !embedded){
   try{
     const {commands}=await request('/extension/poll');
     if(!connected) break;
