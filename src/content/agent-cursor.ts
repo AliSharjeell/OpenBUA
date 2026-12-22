@@ -48,7 +48,6 @@ export interface AgentCursorState {
 
 const STYLE_ID = 'openbua-cursor-styles';
 const ROOT_ID = 'openbua-cursor-root';
-const IDLE_FADE_MS = 3800;
 
 export class AgentCursorController {
   private x: number;
@@ -57,7 +56,6 @@ export class AgentCursorController {
   private initialized = false;
   private lastActionAt = 0;
   private lastAction: CursorActionKind | null = null;
-  private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private badgeTimer: ReturnType<typeof setTimeout> | null = null;
   private moveRafId: number | null = null;
   private moveToken = 0;
@@ -250,7 +248,6 @@ export class AgentCursorController {
     if (!this.ensureMounted() || !this.pointerWrap) return;
     this.visible = true;
     this.pointerWrap.style.opacity = '1';
-    this.resetIdleTimer();
   }
 
   public hide() {
@@ -264,17 +261,6 @@ export class AgentCursorController {
   public setTemporarilyHidden(hidden: boolean) {
     if (!this.root) return;
     this.root.style.visibility = hidden ? 'hidden' : 'visible';
-  }
-
-  protected resetIdleTimer() {
-    if (this.idleTimer) clearTimeout(this.idleTimer);
-    this.idleTimer = setTimeout(() => {
-      this.visible = false;
-      if (this.pointerWrap) {
-        this.pointerWrap.style.opacity = '0';
-      }
-      this.clearBadge();
-    }, IDLE_FADE_MS);
   }
 
   protected showBadge(text: string, accent = '#38bdf8', durationMs = 950) {
@@ -345,7 +331,6 @@ export class AgentCursorController {
   protected markAction(kind: CursorActionKind) {
     this.lastAction = kind;
     this.lastActionAt = Date.now();
-    this.resetIdleTimer();
   }
 
   protected updateCoords(x: number, y: number) {
