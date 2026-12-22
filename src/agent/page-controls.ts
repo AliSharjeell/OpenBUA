@@ -131,9 +131,12 @@ export async function inPageControls(options: { selector?: string; offset?: numb
     const rect = target(node).getBoundingClientRect();
     const onScreen = rect.bottom > 0 && rect.right > 0 && rect.top < innerHeight && rect.left < innerWidth;
     const inMenu = node.matches('[role^="menuitem"]') || chain.some(el => el.matches('[role="menu"]'));
-    const inPopup = node.matches('[role="option"],[role="gridcell"]') || chain.some(el => el.matches(popupSelector));
+    const inPopup = node.matches('[role="option"]') || chain.some(el => el.matches(popupSelector));
+    const isEditableInput =
+      node.isContentEditable ||
+      node.matches('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]),textarea,[role="textbox"],[role="combobox"]');
     const section = chain.find(el => el.matches(landmark));
-    const rank = inMenu ? 0 : inPopup ? 1 : section?.matches('main,[role="main"]') ? 2 : section ? 4 : 3;
+    const rank = inMenu ? 0 : inPopup || isEditableInput ? 1 : section?.matches('main,[role="main"]') ? 2 : section ? 4 : 3;
     priority.set(node, (onScreen ? 0 : 5) + rank);
   }
   inventory.sort((a, b) => priority.get(a)! - priority.get(b)!);
