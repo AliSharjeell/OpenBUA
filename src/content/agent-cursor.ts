@@ -57,6 +57,7 @@ export class AgentCursorController {
   private lastActionAt = 0;
   private lastAction: CursorActionKind | null = null;
   private badgeTimer: ReturnType<typeof setTimeout> | null = null;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private moveRafId: number | null = null;
   private moveToken = 0;
 
@@ -134,11 +135,11 @@ export class AgentCursorController {
     img.alt = 'OpenBUA Cursor';
     img.style.cssText = [
       'display: block',
-      'width: 28px',
-      'height: 28px',
+      'width: 32px',
+      'height: 32px',
       'margin-left: -4px',
       'margin-top: -3px',
-      'filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.38))',
+      'filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.42))',
       'transform-origin: 4px 3px',
       'will-change: transform',
       'transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1)',
@@ -148,21 +149,24 @@ export class AgentCursorController {
     badge.className = 'openbua-cursor-badge';
     badge.style.cssText = [
       'position: absolute',
-      'left: 22px',
-      'top: 18px',
-      'padding: 3px 9px',
+      'left: 26px',
+      'top: 20px',
+      'max-width: 240px',
+      'overflow: hidden',
+      'text-overflow: ellipsis',
+      'padding: 4px 11px',
       'border-radius: 999px',
       'font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
-      'font-size: 11px',
+      'font-size: 12px',
       'font-weight: 600',
-      'letter-spacing: -0.02em',
-      'line-height: 1.3',
+      'letter-spacing: -0.015em',
+      'line-height: 1.35',
       'white-space: nowrap',
       'color: #f8fafc',
-      'background: rgba(15, 23, 42, 0.86)',
-      'border: 1px solid rgba(255, 255, 255, 0.16)',
-      'box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28)',
-      'backdrop-filter: blur(8px)',
+      'background: rgba(12, 18, 32, 0.9)',
+      'border: 1px solid rgba(255, 255, 255, 0.2)',
+      'box-shadow: 0 8px 22px rgba(0, 0, 0, 0.36)',
+      'backdrop-filter: blur(10px)',
       'opacity: 0',
       'transform: translateY(4px) scale(0.92)',
       'transition: opacity 180ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1)',
@@ -248,10 +252,18 @@ export class AgentCursorController {
     if (!this.ensureMounted() || !this.pointerWrap) return;
     this.visible = true;
     this.pointerWrap.style.opacity = '1';
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => {
+      this.hide();
+    }, 5500);
   }
 
   public hide() {
     this.visible = false;
+    if (this.idleTimer) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
     if (this.pointerWrap) {
       this.pointerWrap.style.opacity = '0';
     }
@@ -263,17 +275,18 @@ export class AgentCursorController {
     this.root.style.visibility = hidden ? 'hidden' : 'visible';
   }
 
-  protected showBadge(text: string, accent = '#38bdf8', durationMs = 950) {
+  protected showBadge(text: string, accent = '#38bdf8', durationMs = 1650) {
     if (!this.badgeEl) return;
     if (this.badgeTimer) clearTimeout(this.badgeTimer);
-    this.badgeEl.textContent = text;
-    this.badgeEl.style.borderColor = `${accent}66`;
-    this.badgeEl.style.boxShadow = `0 6px 18px rgba(0, 0, 0, 0.28), 0 0 12px ${accent}33`;
+    const cleaned = text.trim().slice(0, 64);
+    this.badgeEl.textContent = cleaned;
+    this.badgeEl.style.borderColor = `${accent}77`;
+    this.badgeEl.style.boxShadow = `0 8px 22px rgba(0, 0, 0, 0.34), 0 0 14px ${accent}44`;
     this.badgeEl.style.opacity = '1';
     this.badgeEl.style.transform = 'translateY(0px) scale(1)';
     this.badgeTimer = setTimeout(() => {
       this.clearBadge();
-    }, durationMs);
+    }, Math.max(durationMs, 1500));
   }
 
   protected clearBadge() {
