@@ -422,7 +422,7 @@
   },
   {
     "name": "run_steps",
-    "description": "Executes a predictable sequence of click, fill, wait_for, scroll, and key steps inside the active tab with instant 20ms DOM readiness polling and zero LLM roundtrip lag between steps. Ideal for modal workflows such as clicking Connect -> Add a note -> filling the textarea -> clicking Send in one call.",
+    "description": "Executes a predictable sequence of click, fill, wait_for, scroll, and key steps inside the active tab with event-driven DOM readiness and zero LLM roundtrip lag between steps. Ideal for modal workflows such as clicking Connect -> Add a note -> filling the textarea -> clicking Send in one call.",
     "inputSchema": {
       "type": "object",
       "required": [
@@ -524,7 +524,7 @@
                 "type": "string"
               },
               "waitForMs": {
-                "description": "Max ms to wait for element to appear/enable (polls every 20ms, returns immediately when ready; default 1500, max 5000).",
+                "description": "Max ms to wait for element to appear/enable (observes DOM changes, returns immediately when ready; default 1500, max 5000).",
                 "type": "number"
               }
             }
