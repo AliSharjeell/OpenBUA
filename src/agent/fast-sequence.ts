@@ -154,14 +154,18 @@ export async function inPageWaitTargetReady(options: {
   return new Promise((resolve) => {
     const observer = new MutationObserver(check);
     const fallback = window.setInterval(check, 150);
-    const timeout = window.setTimeout(check, Math.max(0, deadline - Date.now()));
-    function check() {
-      const result = probe();
-      if (!result) return;
+    const timeout = window.setTimeout(() => finish(probe() ?? {
+      found: false, elapsedMs: Date.now() - started,
+    }), Math.max(0, deadline - Date.now()));
+    function finish(result: NonNullable<ReturnType<typeof probe>>) {
       observer.disconnect();
       window.clearTimeout(timeout);
       window.clearInterval(fallback);
       resolve(result);
+    }
+    function check() {
+      const result = probe();
+      if (result) finish(result);
     }
     observer.observe(document, {
       childList: true, subtree: true, characterData: true, attributes: true,
@@ -217,10 +221,11 @@ export async function runFastSteps(
     const waitMs = Math.max(0, Math.min(5000, step.waitForMs ?? (i === 0 ? 500 : 1800)));
 
     try {
+      if (!tabId && ['click', 'fill', 'key', 'scroll'].includes(step.op)) {
+        throw new Error('No active browser tab for ' + step.op);
+      }
       if (step.op === 'wait_for') {
-        if (!tabId) {
-          throw new Error('No active browser tab for wait_for');
-        }
+        if (!tabId) throw new Error('No active tab');
         const ready = await waitForTargetReady(tabId, {
           refId: step.refId,
           selector: step.selector,
