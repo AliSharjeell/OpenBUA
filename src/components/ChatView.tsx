@@ -33,6 +33,7 @@ import {
 import { captchaManager, CaptchaState } from '../agent/browser-bridge';
 import { ThinkingOrb } from 'thinking-orbs';
 import { LoadingPill } from './agent/LoadingPill';
+import { ModelPickerPill } from './ModelPickerPill';
 
 interface ChatViewProps {
   activeSessionId?: string;
@@ -44,6 +45,8 @@ interface ChatViewProps {
   settings: AppSettings;
   documents: UserDocument[];
   onNavigateToSettings: () => void;
+  onNavigateToSubscriptions?: () => void;
+  onUpdateSettings?: (updated: AppSettings) => void | Promise<void>;
   onNavigateToMemory: () => void;
   onUploadDocument?: (file: File) => Promise<UserDocument>;
   onPreparePrompt?: (text: string) => Promise<string>;
@@ -284,6 +287,8 @@ export function ChatView({
   settings,
   documents,
   onNavigateToSettings,
+  onNavigateToSubscriptions,
+  onUpdateSettings,
   onNavigateToMemory,
   onUploadDocument,
   onPreparePrompt,
@@ -411,6 +416,8 @@ export function ChatView({
   const currentKey =
     settings.selectedMode === 'free'
       ? settings.free?.apiKey
+      : settings.selectedMode === 'subscription'
+      ? settings.subscription?.helperKey
       : settings.activeProvider === 'anthropic'
       ? settings.anthropic.apiKey
       : settings.openai.apiKey;
@@ -655,10 +662,23 @@ export function ChatView({
             </div>
 
             {!hasKey && (
-              <div className="p-2.5 bg-amber-950/40 border border-amber-900/60 rounded-md text-amber-300 text-[11px] flex items-center gap-2">
+              <div className="p-2.5 bg-amber-950/40 border border-amber-900/60 rounded-xl text-amber-300 text-[11px] flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>Add your API Key in Settings to get started.</span>
-                <Button size="sm" variant="outline" className="h-6 text-[10px] ml-auto rounded-full" onClick={onNavigateToSettings}>
+                <span>
+                  {settings.selectedMode === 'subscription'
+                    ? 'Paste your local helper key in Settings → Sub to use your subscription.'
+                    : 'Connect a subscription or API key in Settings to get started.'}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-6 text-[10px] ml-auto rounded-full shrink-0"
+                  onClick={
+                    settings.selectedMode === 'subscription' && onNavigateToSubscriptions
+                      ? onNavigateToSubscriptions
+                      : onNavigateToSettings
+                  }
+                >
                   Settings
                 </Button>
               </div>
@@ -966,6 +986,15 @@ export function ChatView({
         )}
 
         <WorkflowBar insert={handleInputChange} />
+        <div className="flex items-center justify-between px-1">
+          <ModelPickerPill
+            settings={settings}
+            disabled={isBusy}
+            onUpdateSettings={onUpdateSettings}
+            onOpenSettings={onNavigateToSettings}
+            onOpenSubscriptions={onNavigateToSubscriptions}
+          />
+        </div>
         {/* Rounder, Sleek Low-Height Floating Input Box with Drop Shadow */}
         <div className="pointer-events-auto relative flex items-end bg-zinc-900/95 rounded-[24px] border border-zinc-800/90 focus-within:border-zinc-700 transition-colors p-1 pl-1.5 pr-1 shadow-2xl shadow-black/70">
           {/* Start of Bar: Plus Button for Memory Document Upload */}
