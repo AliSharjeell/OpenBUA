@@ -229,17 +229,17 @@ export function Subscriptions({ value, onChange }: SubscriptionsProps) {
             <div className="text-[10px] text-zinc-400 truncate">
               {helperOnline
                 ? 'Persistent key saved in ~/.openbua/subscription-token'
-                : 'Start once in terminal: npm run subscriptions'}
+                : 'Run openbua-sub (or npm run subscriptions in OpenBUA)'}
             </div>
           </div>
         </div>
         <button
           type="button"
-          onClick={() => copyCommand('npm run subscriptions')}
+          onClick={() => copyCommand('openbua-sub')}
           className="shrink-0 px-2 py-1 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 border border-zinc-700/70 text-[10px] text-zinc-200 flex items-center gap-1 cursor-pointer transition-colors"
           title="Copy helper start command"
         >
-          {copiedCmd === 'npm run subscriptions' ? (
+          {copiedCmd === 'openbua-sub' ? (
             <>
               <Check className="w-3 h-3 text-emerald-400" />
               <span>Copied</span>
