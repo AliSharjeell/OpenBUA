@@ -1,10 +1,28 @@
 // Type definitions for AutoForm AI Chrome Extension
 
 export type ProviderType = 'openai' | 'anthropic';
-export type ModelMode = 'free' | 'byok';
+export type ModelMode = 'free' | 'subscription' | 'byok';
+export type SubscriptionProviderId =
+  | 'codex'
+  | 'claude'
+  | 'antigravity'
+  | 'cursor'
+  | 'opencode'
+  | 'grok'
+  | 'kiro'
+  | 'pi';
 // Settings view tabs. 'mcp' is a separate concern from the model modes,
 // so it lives outside ModelMode and never reaches the persisted selectedMode.
-export type SettingsTab = 'free' | 'byok' | 'mcp';
+export type SettingsTab = 'free' | 'subscription' | 'byok' | 'mcp';
+
+export interface SubscriptionConfig {
+  provider: SubscriptionProviderId;
+  model: string;
+  reasoningEffort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  helperUrl: string;
+  helperKey: string;
+  cachedModels?: Partial<Record<SubscriptionProviderId, string[]>>;
+}
 
 export interface FreeModelConfig {
   baseUrl: string;
@@ -20,12 +38,14 @@ export interface ProviderConfig {
   model: string;
   isFreeMode?: boolean;
   mode?: ModelMode;
+  subscriptionProvider?: SubscriptionProviderId;
 }
 
 export interface AppSettings {
   activeProvider: ProviderType;
   selectedMode: ModelMode;
   free: FreeModelConfig;
+  subscription: SubscriptionConfig;
   openai: {
     reasoningEffort?: ProviderConfig['reasoningEffort'];
     baseUrl: string;
