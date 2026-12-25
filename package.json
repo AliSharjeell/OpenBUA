@@ -4,6 +4,10 @@
   "private": true,
   "description": "OpenBUA - Open Browser Use Agent Chrome Extension powered by pi-agent-core and pi-ai",
   "type": "module",
+  "bin": {
+    "openbua-sub": "./mcp/subscriptions/server.mjs",
+    "openbua-subscriptions": "./mcp/subscriptions/server.mjs"
+  },
   "scripts": {
     "test:windows": "node scripts/test-window-tasks.mjs",
     "test:windows-extension": "node scripts/test-window-tasks-extension.mjs",
