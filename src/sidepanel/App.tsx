@@ -15,6 +15,7 @@ import {
 } from '../types';
 import {
   loadSettings,
+  saveSettings,
   loadGlobalMemories,
   loadTabMemories,
   migrateGlobalMemoryMedia,
@@ -750,6 +751,11 @@ export function App() {
     }
   };
 
+  const handleQuickSettingsUpdate = async (updated: AppSettings) => {
+    await saveSettings(updated);
+    handleSettingsSaved(updated);
+  };
+
   const handleGlobalMemoriesChange = (updated: UserDocument[]) => {
     setGlobalMemories(updated);
   };
@@ -900,7 +906,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setSettingsTab('free')}
-              className={`h-7 px-3.5 rounded-full text-xs font-medium transition-all cursor-pointer flex items-center justify-center ${
+              className={`h-7 px-2.5 rounded-full text-xs font-medium transition-all cursor-pointer flex items-center justify-center ${
                 settingsTab === 'free'
                   ? 'bg-zinc-100 text-zinc-950 font-semibold shadow-xs'
                   : 'text-zinc-400 hover:text-zinc-200'
@@ -910,8 +916,19 @@ export function App() {
             </button>
             <button
               type="button"
+              onClick={() => setSettingsTab('subscription')}
+              className={`h-7 px-2.5 rounded-full text-xs font-medium transition-all cursor-pointer flex items-center justify-center ${
+                settingsTab === 'subscription'
+                  ? 'bg-zinc-100 text-zinc-950 font-semibold shadow-xs'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              Sub
+            </button>
+            <button
+              type="button"
               onClick={() => setSettingsTab('byok')}
-              className={`h-7 px-3.5 rounded-full text-xs font-medium transition-all cursor-pointer flex items-center justify-center ${
+              className={`h-7 px-2.5 rounded-full text-xs font-medium transition-all cursor-pointer flex items-center justify-center ${
                 settingsTab === 'byok'
                   ? 'bg-zinc-100 text-zinc-950 font-semibold shadow-xs'
                   : 'text-zinc-400 hover:text-zinc-200'
@@ -922,7 +939,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setSettingsTab('mcp')}
-              className={`h-7 px-3.5 rounded-full text-xs font-medium transition-all cursor-pointer flex items-center justify-center ${
+              className={`h-7 px-2.5 rounded-full text-xs font-medium transition-all cursor-pointer flex items-center justify-center ${
                 settingsTab === 'mcp'
                   ? 'bg-zinc-100 text-zinc-950 font-semibold shadow-xs'
                   : 'text-zinc-400 hover:text-zinc-200'
@@ -1091,6 +1108,11 @@ export function App() {
             documents={availableDocuments}
             onPreparePrompt={handlePreparePrompt}
             onNavigateToSettings={() => handleSelectNavTab('settings')}
+            onNavigateToSubscriptions={() => {
+              setSettingsTab('subscription');
+              handleSelectNavTab('settings');
+            }}
+            onUpdateSettings={handleQuickSettingsUpdate}
             onNavigateToMemory={() => handleSelectNavTab('memory')}
             onUploadDocument={handleChatDocumentUpload}
             inputDraft={inputDrafts[activeSessionId] || ''}
