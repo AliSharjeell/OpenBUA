@@ -19,6 +19,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
     apiKey: '',
     model: 'gemini-3.5-flash-lite',
   },
+  subscription: {
+    provider: 'codex',
+    model: 'gpt-6-luna',
+    reasoningEffort: 'low',
+    helperUrl: 'http://127.0.0.1:32157',
+    helperKey: '',
+  },
   openai: {
     baseUrl: 'https://api.openai.com/v1',
     apiKey: '',
@@ -113,6 +120,7 @@ export async function loadSettings(): Promise<AppSettings> {
     ...settings,
     selectedMode: settings?.selectedMode || 'free',
     free: { ...DEFAULT_SETTINGS.free, ...(settings?.free || {}), model: activeFreeModel },
+    subscription: { ...DEFAULT_SETTINGS.subscription, ...(settings?.subscription || {}) },
     openai: { ...DEFAULT_SETTINGS.openai, ...(settings?.openai || {}) },
     anthropic: { ...DEFAULT_SETTINGS.anthropic, ...(settings?.anthropic || {}) },
   };
