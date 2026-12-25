@@ -684,6 +684,7 @@ export function subscriptionServer(token, execute = run) {
       });
 
       const delta = completion(output, tools);
+      await rm(cwd, { recursive: true, force: true });
       startStream();
       const finalChunk = {
         choices: [{ index: 0, delta, finish_reason: delta.tool_calls ? 'tool_calls' : 'stop' }],
