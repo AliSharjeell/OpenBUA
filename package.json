@@ -49,6 +49,7 @@
     "test:old-reddit-trust": "node scripts/test-old-reddit-trust.mjs",
     "test:dom-first": "node scripts/test-dom-first.mjs",
     "subscriptions": "node mcp/subscriptions/server.mjs",
+    "test:subscriptions": "node scripts/test-subscriptions.mjs",
     "mcp:server": "node mcp/server.mjs",
     "mcp:relay": "node mcp/relay.mjs",
     "mcp:catalog": "node mcp/generate-catalog.mjs",
