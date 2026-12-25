@@ -1,9 +1,11 @@
+#!/usr/bin/env node
 import http from 'node:http';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import spawn from 'cross-spawn';
 import {
   DISCOVERY_ARGS,
@@ -699,7 +701,26 @@ export function subscriptionServer(token, execute = run) {
   });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+function isDirectCliRun() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return import.meta.url === pathToFileURL(process.argv[1]).href;
+  }
+}
+
+if (isDirectCliRun()) {
+  if (process.argv.includes('--help') || process.argv.includes('-h')) {
+    console.log(`OpenBUA Subscription Helper v${SERVER_VERSION}
+Usage: openbua-sub [--reset-token] [--help]
+  --reset-token   Rotate the persistent local key in ~/.openbua/subscription-token
+Env:
+  OPENBUA_SUBSCRIPTION_PORT        Port to bind on 127.0.0.1 (default: ${DEFAULT_PORT})
+  OPENBUA_SUBSCRIPTION_TOKEN       Override local key directly
+  OPENBUA_SUBSCRIPTION_TOKEN_PATH  Custom token file path`);
+    process.exit(0);
+  }
   const reset = process.argv.includes('--reset-token');
   const port = Number(process.env.OPENBUA_SUBSCRIPTION_PORT || DEFAULT_PORT);
   loadOrCreateToken({ reset }).then(({ token, source, path }) => {
