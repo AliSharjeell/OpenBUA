@@ -16,7 +16,7 @@ import { ALL_AGENT_TOOLS } from './tools';
 import { recoveryRequiresTool, toolChoiceRejected } from './recovery-tool-choice';
 import { ProviderConfig } from '../types';
 import { incrementGeminiDailyUsage } from '../services/storage';
-import { providerEffortOptions } from '../services/provider-config';
+import { providerEffortOptions, providerEndpoint } from '../services/provider-config';
 
 function assistantMetadata(config: ProviderConfig) {
   return { api: config.provider === 'anthropic' ? 'anthropic-messages' as const : 'openai-completions' as const, provider: config.provider, model: config.model, timestamp: Date.now(), usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } };
@@ -171,14 +171,7 @@ async function streamOpenAI(
   stream: AssistantMessageEventStream,
   signal?: AbortSignal
 ): Promise<void> {
-  let endpoint = config.baseUrl.trim().replace(/\/+$/, '');
-  if (endpoint.endsWith('/chat/completions')) {
-    // already ends with /chat/completions
-  } else if (endpoint.endsWith('/v1')) {
-    endpoint = `${endpoint}/chat/completions`;
-  } else {
-    endpoint = `${endpoint}/v1/chat/completions`;
-  }
+  const endpoint = providerEndpoint(config);
 
   // 1. Extract system prompt from context.messages (where pi-agent-core carries it)
   let systemPrompt = (context as TranscriptContext & { systemPrompt?: string }).systemPrompt || '';
@@ -205,7 +198,10 @@ async function streamOpenAI(
   // Detect Groq specifically by checking for the exact Groq API endpoint.
   // Standard providers (Mimo, DeepSeek, OpenAI, Claude, OpenRouter, MiniMax) are NEVER throttled or compacted.
   const isGroq = endpoint.includes('api.groq.com/openai/v1/chat/completions');
-  const isGemini = endpoint.includes('generativelanguage.googleapis.com') || (config.model || '').toLowerCase().includes('gemini');
+  const isSubscription = config.mode === 'subscription';
+  const isGemini =
+    !isSubscription &&
+    (endpoint.includes('generativelanguage.googleapis.com') || (config.model || '').toLowerCase().includes('gemini'));
   const isFreeMode = Boolean(config.isFreeMode || config.mode === 'free');
 
   const flushPendingImages = (targetArray: any[]) => {
