@@ -2,8 +2,9 @@ import { Subscriptions } from './Subscriptions';
 import { Connections } from './Connections';
 import { McpSettings } from './McpSettings';
 import React, { useState, useEffect } from 'react';
-import { AppSettings, ProviderType, ModelMode, SettingsTab } from '../types';
+import { AppSettings, ProviderType, ModelMode, SettingsTab, SubscriptionConfig } from '../types';
 import { saveSettings } from '../services/storage';
+import { getSubscriptionProviderMeta, normalizeHelperUrl } from '../services/provider-config';
 import { Input } from './ui/input';
 import {
   CheckCircle2,
@@ -91,8 +92,19 @@ export function SettingsView({ settings, onSettingsSaved, activeTab, onTabChange
     }
   }, [activeTab]);
 
-  // Selected active model mode for the agent ('free' or 'byok')
+  // Selected active model mode for the agent ('free', 'subscription', or 'byok')
   const [selectedMode, setSelectedMode] = useState<ModelMode>(settings.selectedMode || 'free');
+
+  // Subscription (BYOS) Config
+  const [subscriptionConfig, setSubscriptionConfig] = useState<SubscriptionConfig>(
+    settings.subscription || {
+      provider: 'codex',
+      model: 'gpt-6-luna',
+      reasoningEffort: 'low',
+      helperUrl: 'http://127.0.0.1:32157',
+      helperKey: '',
+    }
+  );
 
   // Free Tier (Google Gemini) Config - hidden under the hood as requested
   const [freeUrl] = useState(
@@ -154,6 +166,12 @@ export function SettingsView({ settings, onSettingsSaved, activeTab, onTabChange
         apiKey: freeKey.trim(),
         model: freeModel.trim(),
       },
+      subscription: {
+        ...subscriptionConfig,
+        helperUrl: normalizeHelperUrl(subscriptionConfig.helperUrl),
+        helperKey: subscriptionConfig.helperKey.trim(),
+        model: subscriptionConfig.model.trim() || getSubscriptionProviderMeta(subscriptionConfig.provider).defaultModels[0] || 'default',
+      },
       openai: {
         ...settings.openai,
         baseUrl: openaiUrl.trim(),
@@ -189,8 +207,47 @@ export function SettingsView({ settings, onSettingsSaved, activeTab, onTabChange
 
     // The MCP tab has no model endpoint to test.
     if (currentTab === 'mcp') {
-      setTestResult({ success: false, message: 'API testing is only available on the Free and BYOK tabs.' });
+      setTestResult({ success: false, message: 'API testing is only available on the Free, Sub, and BYOK tabs.' });
       setIsTesting(false);
+      return;
+    }
+
+    if (currentTab === 'subscription') {
+      const helperKey = subscriptionConfig.helperKey.trim();
+      if (!helperKey) {
+        setTestResult({ success: false, message: 'Please paste your Local Helper Key first.' });
+        setIsTesting(false);
+        return;
+      }
+      const startTime = Date.now();
+      const base = normalizeHelperUrl(subscriptionConfig.helperUrl);
+      const meta = getSubscriptionProviderMeta(subscriptionConfig.provider);
+      try {
+        const res = await fetch(`${base}/v1/${subscriptionConfig.provider}/models`, {
+          headers: { Authorization: `Bearer ${helperKey}` },
+          redirect: 'error',
+          signal: AbortSignal.timeout(15000),
+        });
+        const elapsed = Date.now() - startTime;
+        if (!res.ok) {
+          const body = await res.json().catch(() => null);
+          throw new Error(body?.error?.message || `HTTP ${res.status}`);
+        }
+        const data = await res.json();
+        setTestResult({
+          success: true,
+          message: data.installed
+            ? `Helper connected (${elapsed}ms). ${meta.label} CLI detected (${data.ids?.length || 0} models).`
+            : `Helper connected (${elapsed}ms), but ${meta.command} was not found on PATH. Install it and run "${meta.loginCommand}".`,
+        });
+      } catch (err: any) {
+        setTestResult({
+          success: false,
+          message: `Helper test failed: ${err?.message || 'Run "npm run subscriptions" first.'}`,
+        });
+      } finally {
+        setIsTesting(false);
+      }
       return;
     }
 
@@ -434,6 +491,97 @@ export function SettingsView({ settings, onSettingsSaved, activeTab, onTabChange
       )}
 
       {/* ======================================================== */}
+      {/* SUBSCRIPTION TAB (Bring Your Own Subscription via Local CLI) */}
+      {/* ======================================================== */}
+      {currentTab === 'subscription' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-zinc-100">Bring Your Own Subscription</span>
+
+            {selectedMode === 'subscription' ? (
+              <button
+                type="button"
+                disabled
+                className="text-[10px] font-semibold px-3 py-1 rounded-full bg-zinc-100 text-zinc-950 cursor-default shadow-xs"
+              >
+                Current Model
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleSetCurrentModel('subscription')}
+                className="text-[10px] font-medium px-3 py-1 rounded-full border border-zinc-800 hover:border-zinc-700 text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
+              >
+                Set as Current Model
+              </button>
+            )}
+          </div>
+
+          <Subscriptions value={subscriptionConfig} onChange={setSubscriptionConfig} />
+
+          {/* Permissions Section */}
+          <div className="space-y-2 pt-1">
+            <label className="text-[11px] font-semibold text-zinc-300 uppercase tracking-wider block">
+              Permissions
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setAutoConfirmSubmit(true)}
+                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
+                  autoConfirmSubmit
+                    ? 'bg-zinc-900 border-[#007AFF]/60 shadow-sm ring-1 ring-[#007AFF]/30'
+                    : 'bg-zinc-950 border-zinc-800/80 hover:border-zinc-700 text-zinc-400'
+                }`}
+              >
+                <div className="flex items-center justify-between w-full mb-1">
+                  <span className={`text-xs font-semibold ${autoConfirmSubmit ? 'text-white' : 'text-zinc-300'}`}>
+                    Ask for review
+                  </span>
+                  <div
+                    className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${
+                      autoConfirmSubmit ? 'border-[#007AFF] bg-[#007AFF]' : 'border-zinc-600'
+                    }`}
+                  >
+                    {autoConfirmSubmit && <Check className="w-2.5 h-2.5 text-white" />}
+                  </div>
+                </div>
+                <p className="text-[10px] text-zinc-400 leading-tight">
+                  Asks before final submission or major actions
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setAutoConfirmSubmit(false)}
+                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
+                  !autoConfirmSubmit
+                    ? 'bg-zinc-900 border-[#007AFF]/60 shadow-sm ring-1 ring-[#007AFF]/30'
+                    : 'bg-zinc-950 border-zinc-800/80 hover:border-zinc-700 text-zinc-400'
+                }`}
+              >
+                <div className="flex items-center justify-between w-full mb-1">
+                  <span className={`text-xs font-semibold ${!autoConfirmSubmit ? 'text-white' : 'text-zinc-300'}`}>
+                    Full access
+                  </span>
+                  <div
+                    className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${
+                      !autoConfirmSubmit ? 'border-[#007AFF] bg-[#007AFF]' : 'border-zinc-600'
+                    }`}
+                  >
+                    {!autoConfirmSubmit && <Check className="w-2.5 h-2.5 text-white" />}
+                  </div>
+                </div>
+                <p className="text-[10px] text-zinc-400 leading-tight">
+                  Autonomously fills and submits end-to-end
+                </p>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================== */}
       {/* BYOK TAB (Bring Your Own Key: OpenAI / Anthropic) */}
       {/* ======================================================== */}
       {currentTab === 'byok' && (
@@ -462,7 +610,6 @@ export function SettingsView({ settings, onSettingsSaved, activeTab, onTabChange
             )}
           </div>
 
-          <Subscriptions apply={(url,key,model)=>{setActiveProvider('openai');setOpenaiUrl(url);setOpenaiKey(key);setOpenaiModel(model);setSelectedMode('byok')}}/>
           {/* Provider Switcher */}
           <div className="flex rounded-full bg-zinc-900 p-0.5 border border-zinc-800">
             <button
