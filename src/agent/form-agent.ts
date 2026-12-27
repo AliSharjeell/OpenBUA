@@ -120,8 +120,14 @@ export function convertChatMessagesToAgentMessages(
 
       // Immediately append corresponding ToolResultMessages for each toolCall
       for (const tc of validToolCalls) {
+        // Stop discards the run's later events, so a tool that was still working
+        // stays 'running' here. It may or may not have taken effect.
+        const interrupted = tc.status === 'running' && !tc.result;
         let resultText = '';
-        if (typeof tc.result === 'string') {
+        if (interrupted) {
+          resultText =
+            'Interrupted before this action reported a result. It may or may not have taken effect. Check the current state before repeating it.';
+        } else if (typeof tc.result === 'string') {
           resultText = tc.result;
         } else if (tc.result?.message) {
           resultText = tc.result.message;
@@ -144,7 +150,7 @@ export function convertChatMessagesToAgentMessages(
           toolCallId: tc.id,
           toolName: tc.toolName,
           content: [{ type: 'text', text: resultText }],
-          isError: tc.status === 'error',
+          isError: interrupted || tc.status === 'error',
           timestamp: tc.timestamp || msg.timestamp || Date.now(),
         } as ToolResultMessage);
       }
