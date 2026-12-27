@@ -189,6 +189,27 @@ async function runTests() {
     }
   });
 
+  await test('reports a CLI failure that happens after reasoning started streaming', async () => {
+    const token = 'b'.repeat(64);
+    const server = subscriptionServer(token, async (_provider, _model, _input, _cwd, _signal, opts) => {
+      opts.onDelta({ reasoning_content: 'Looking at the page...' });
+      throw new Error('Usage limit reached');
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const res = await fetch(`http://127.0.0.1:${server.address().port}/v1/claude/chat/completions`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: 'sonnet', messages: [{ role: 'user', content: 'Hi' }] }),
+      });
+      const sse = await res.text();
+      assert.ok(sse.includes('Looking at the page...'));
+      assert.ok(sse.includes('data: {"error":{"message":"Usage limit reached"}}'), 'the failure must reach the extension');
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
   console.log(`All ${passed} subscription helper tests passed.`);
 }
 
