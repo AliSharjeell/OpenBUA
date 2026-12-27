@@ -566,6 +566,18 @@ function finishTool(h, id, toolName, args) {
   check('current destination list survives intervening actions without rereading', observation.content[0].text === pageText);
 }
 
+{
+  // Stop drops the run's later events, so the saved chat keeps the tool as 'running' with no result.
+  const convert = (toolCall) => mod.convertChatMessagesToAgentMessages([
+    { id: 'u1', role: 'user', content: 'Send the message', timestamp: 1 },
+    { id: 'a1', role: 'assistant', content: '', timestamp: 2, toolCalls: [{ id: 't1', toolName: 'click_element', args: { text: 'Send' }, timestamp: 2, ...toolCall }] },
+  ], { provider: 'openai', model: 'test' }).at(-1);
+  const interrupted = convert({ status: 'running' });
+  check('a stopped tool is not reported as completed on resume', /^Interrupted/.test(interrupted.content[0].text) && interrupted.isError === true, interrupted.content[0].text);
+  const finished = convert({ status: 'success' });
+  check('a finished tool without output is still completed', finished.content[0].text === 'Completed' && finished.isError === false);
+}
+
 rmSync(outPath, { force: true });
 console.log(failures === 0 ? '\nALL CHECKS PASSED' : `\n${failures} CHECK(S) FAILED`);
 process.exit(failures === 0 ? 0 : 1);
