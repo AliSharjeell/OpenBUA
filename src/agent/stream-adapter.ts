@@ -24,6 +24,16 @@ function assistantMetadata(config: ProviderConfig) {
 let lastFreeRequestTimestamp = 0;
 const unsupportedReasoningEndpoints = new Set<string>();
 
+/** An error the provider reported inside a stream that had already started with HTTP 200. */
+class ProviderStreamError extends Error {}
+
+function throwIfStreamError(event: any) {
+  const error = event?.error;
+  if (!error) return;
+  const reason = typeof error === 'string' ? error : error.message || error.type || JSON.stringify(error);
+  throw new ProviderStreamError(`Provider error: ${reason}`);
+}
+
 export function transcriptTools(context: TranscriptContext) {
   const tools = new Map<string, any>();
   let declared = false;
@@ -693,6 +703,7 @@ async function streamOpenAI(
 
       try {
         const json = JSON.parse(dataStr);
+        throwIfStreamError(json);
         const choice = json.choices?.[0];
         if (!choice) continue;
 
@@ -896,7 +907,11 @@ async function streamOpenAI(
             assistantMessage.stopReason = 'toolUse';
           }
         }
-      } catch {
+      } catch (err) {
+        if (err instanceof ProviderStreamError) {
+          void reader.cancel().catch(() => {});
+          throw err;
+        }
         // Skip malformed SSE lines
       }
     }
@@ -1296,6 +1311,7 @@ async function streamAnthropic(
 
       try {
         const event = JSON.parse(dataStr);
+        throwIfStreamError(event);
 
         switch (event.type) {
           case 'content_block_start': {
@@ -1434,7 +1450,11 @@ async function streamAnthropic(
             break;
           }
         }
-      } catch {
+      } catch (err) {
+        if (err instanceof ProviderStreamError) {
+          void reader.cancel().catch(() => {});
+          throw err;
+        }
         // Skip malformed SSE lines
       }
     }

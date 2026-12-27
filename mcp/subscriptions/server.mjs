@@ -579,7 +579,8 @@ export function subscriptionServer(token, execute = run) {
     const baseHeaders = corsHeaders(origin);
     const fail = (code, error) => {
       if (res.headersSent) {
-        if (!res.destroyed) res.end();
+        // Reasoning may already be streaming, so the status code can no longer carry the failure.
+        if (!res.destroyed) res.end('data: ' + JSON.stringify({ error: { message: error } }) + '\n\n');
         return;
       }
       res.writeHead(code, { ...baseHeaders, 'Content-Type': 'application/json' });
